@@ -388,7 +388,41 @@ int main() {
         assert(mcp::feedback(s)&mcp::led(16));
         assert(!(mcp::feedback(s)&(mcp::led(15)|mcp::led(18)|mcp::led(19))));
     }
-    for(const char *aircraft:{"b737_unknown","b777_unknown","b787_unknown","a320_unknown",""}) {
+    // 747 reuses the widebody controls but has L/C/R AP Event keys.
+    // CMD A/B map outer channels, CWS B the central AP. No FPA toggle.
+    s={}; s.aircraft="b747";
+    const auto jumbo=mcp::profile(s.aircraft);
+    assert(jumbo==mcp::Profile::B747 && mcp::is_boeing_widebody(jumbo) && mcp::relative_mask(jumbo)==15);
+    assert(mcp::command({10,true},s).binding==&mcp::widebody::ap_left);
+    assert(mcp::command({12,true},s).binding==&mcp::widebody::ap_right);
+    assert(mcp::command({13,true},s).binding==&mcp::widebody::ap_center);
+    for(int raw:{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,32}) {
+        const auto c=mcp::command({raw,true},s);
+        assert(c.binding && c.value==1 && !mcp::command({raw,false},s).binding);
+        size=count=0;
+        assert(mcp::write_command(c,tx.data(),tx.size(),size,count));
+        tm_uint32 pos=0;
+        const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+        assert(h.MessageID==c.binding->id.GetHash() && h.Flags.IsSet(c.binding->flag));
+    }
+    for(int raw:{10,12,13}) assert(mcp::command({raw,true},s).binding->flag==tm_msg_flag::Event);
+    for(auto f:{ALT,HDG,IAS,VS}) for(int sign:{-1,1}) {
+        const auto c=mcp::relative_step(jumbo,f,sign);
+        assert(c.binding==&mcp::airbus::rotary[f] && c.value==sign*(f==HDG?-1:1));
+    }
+    assert(mcp::command({27,true},s).binding==&mcp::fd_l);
+    assert(mcp::command({29,false},s).value==-1);
+    s.ap_mode_seen[4]=true; s.ap_modes[4]="";
+    assert(mcp::command({40,true},s).value==1);
+    s.values={12000,270,240,-1500,45,180};
+    assert(mcp::display_values(s)==s.values);
+    s.ap_flags[0]=1; s.ap_modes[0]="HDG HOLD"; s.vertical_mode="HOLD";
+    assert(mcp::feedback(s)&mcp::led(13));
+    assert(mcp::feedback(s)&mcp::led(14));
+    assert(mcp::feedback(s)&mcp::led(11));
+    s.vertical_mode="FPA";
+    assert(!(mcp::feedback(s)&mcp::led(16))); // no spurious center AP feedback
+    for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));
         assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);

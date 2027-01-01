@@ -2,10 +2,10 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.6.0-alpha2**: adds the 777-300ER, 777F, 787 and 787-9 to the
-12 previously tested 737 and Airbus profiles. The 777/787 share their own
-MCP commands and relative Step rotaries. The 737 and Airbus paths are
-unchanged.
+**0.7.0-alpha1**: adds the Boeing 747 (`b747`) to the 16 previously
+tested 737, Airbus, 777 and 787 profiles, maintaining their bindings and
+encoder directions. The 747 shares the widebody MCP/relative Step path
+with a dedicated three-channel AP mapping.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -21,10 +21,31 @@ unchanged.
 | A330-300 | `a330_300` | Tested |
 | A350-1000 | `a350_1000` | Tested |
 | A380 | `a380` | Tested |
-| 777-300ER | `b777_300er` | Alpha |
-| 777F | `b777f` | Alpha |
-| 787 | `b787` | Alpha |
-| 787-9 | `b787_9` | Alpha |
+| 777-300ER | `b777_300er` | Tested |
+| 777F | `b777f` | Tested |
+| 787 | `b787` | Tested |
+| 787-9 | `b787_9` | Tested |
+| 747 | `b747` | Alpha |
+
+## 747 MCP acceptance test (0.7.0)
+
+The 747 uses the same primary widebody commands and signed relative encoders
+as the 777/787 except for the three separate autopilot channel buttons.
+
+| PAP3 | 747 action | SDK message | Qualifier |
+|---|---|---|---|
+| CMD A | AP L | Autopilot.Master0 | Event 1 |
+| CMD B | AP R | Autopilot.Master2 | Event 1 |
+| CWS B | AP C | Autopilot.Master1 | Event 1 |
+| CWS A | HDG HOLD | Autopilot.HeadingHold | Event 1 |
+
+All other common bindings follow the 777/787 table below. The 747 lacks the
+V/S-FPA and HDG/TRK toggles. V/S uses the corrected physical UP/DOWN polarity
+from 0.6.0-alpha2 (+1/-1); verify this and all displays against the virtual MCP.
+The single 747 A/T switch uses the observed aggregate A/T state. As on
+other Boeing profiles, the CMD A LED indicates aggregate AP engagement;
+CMD B and CWS B cannot represent independent AP channel states. Numeric Mach
+and bank limit remain deferred; CRS requires actual SDK course readback.
 
 ## 777 / 787 MCP acceptance test (0.6.0)
 

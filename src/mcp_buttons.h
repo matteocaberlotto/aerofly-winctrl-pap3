@@ -32,7 +32,7 @@ inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"
 // Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
 inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
 inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
-enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380, B777ER, B777F, B787, B7879 };
+enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380, B777ER, B777F, B787, B7879, B747 };
 inline Profile profile(const std::string &name) {
     if(name=="b737") return Profile::Classic;
     if(name=="b737_800") return Profile::Ng800;
@@ -50,6 +50,7 @@ inline Profile profile(const std::string &name) {
     if(name=="b777f") return Profile::B777F;
     if(name=="b787") return Profile::B787;
     if(name=="b787_9") return Profile::B7879;
+    if(name=="b747") return Profile::B747;
     return Profile::Unsupported;
 }
 inline bool is_supported(const std::string &name) { return profile(name)!=Profile::Unsupported; }
@@ -71,6 +72,7 @@ inline const char *profile_name(Profile p) {
         case Profile::B777F: return "777F";
         case Profile::B787: return "787";
         case Profile::B7879: return "787-9";
+        case Profile::B747: return "747";
         default: return "unmapped";
     }
 }
@@ -79,7 +81,7 @@ inline bool is_airbus(Profile p) {
         p==Profile::A321 || p==Profile::A321Xlr || p==Profile::A330 || p==Profile::A350 || p==Profile::A380;
 }
 inline bool is_boeing_widebody(Profile p) {
-    return p==Profile::B777ER || p==Profile::B777F || p==Profile::B787 || p==Profile::B7879;
+    return p==Profile::B777ER || p==Profile::B777F || p==Profile::B787 || p==Profile::B7879 || p==Profile::B747;
 }
 inline bool shared_fd(Profile p) { return p==Profile::A350 || p==Profile::A380; }
 inline bool native_hold(Profile p) { return p==Profile::A330 || shared_fd(p); }
@@ -122,6 +124,10 @@ inline constexpr Binding ap1{"CMD A / AP1",tm_string_hash("Autopilot.Master"),Fl
 inline constexpr Binding ap2{"CMD B / AP2",tm_string_hash("Autopilot.Master"),Flag::Event};
 inline constexpr Binding heading_hold{"CWS A / HDG HOLD",tm_string_hash("Autopilot.HeadingHold"),Flag::Event};
 inline constexpr Binding fpa{"CWS B / V/S FPA",tm_string_hash("Autopilot.UseFlightPathAngle"),Flag::Toggle};
+// 747 has three independent native AP keys, not Master Event 1/2.
+inline constexpr Binding ap_left{"CMD A / AP L",tm_string_hash("Autopilot.Master0"),Flag::Event};
+inline constexpr Binding ap_center{"CWS B / AP C",tm_string_hash("Autopilot.Master1"),Flag::Event};
+inline constexpr Binding ap_right{"CMD B / AP R",tm_string_hash("Autopilot.Master2"),Flag::Event};
 }
 inline unsigned relative_mask(Profile p) { return (is_airbus(p)||is_boeing_widebody(p))?0x0fu:0u; }
 struct Action { int raw; bool pressed; };
@@ -191,8 +197,9 @@ inline Command airbus_command(Action a,Profile p) {
 }
 inline Command widebody_command(Action a,const af::State &s) {
     using namespace widebody;
-    // The four widebodies share FD/AT signed steps and normal Boeing mode
-    // names, but several MCP keys specify Event rather than Toggle.
+    // 747/777/787 share FD/AT signed steps and normal Boeing mode names,
+    // but several MCP keys specify Event rather than Toggle.
+    const bool jumbo=profile(s.aircraft)==Profile::B747;
     if(a.raw==27) return {&fd_l,a.pressed?1.0:-1.0};
     if(a.raw==29) return {&fd_r,a.pressed?1.0:-1.0};
     if(!a.pressed) return {};
@@ -203,10 +210,10 @@ inline Command widebody_command(Action a,const af::State &s) {
         case 4: return {&hdg,1};
         case 8: return {&hold,1};
         case 9: return {&vs,1};
-        case 10: return {&ap1,1};
+        case 10: return {jumbo?&ap_left:&ap1,1};
         case 11: return {&heading_hold,1};
-        case 12: return {&ap2,2};
-        case 13: return {&fpa,1};
+        case 12: return {jumbo?&ap_right:&ap2,jumbo?1.0:2.0};
+        case 13: return {jumbo?&ap_center:&fpa,1};
         case 32: return {&disconnect,1};
         case 40: {
             const auto armed=throttle_armed(s);
@@ -341,7 +348,7 @@ inline LedMask feedback(const af::State &s) {
         if(vertical({"FLCH SPD","FLCH SPEED"})) mask|=led(6);
         if(lateral({"TRK","TRK SEL"})) mask|=led(7);
         if(one_of(lat,{"HDG HOLD","TRK HOLD"})) mask|=led(14); // CWS A = HDG HOLD
-        if(vert=="FPA") mask|=led(12)|led(16); // CWS B = FPA
+        if(p!=Profile::B747 && vert=="FPA") mask|=led(12)|led(16); // CWS B = FPA only on 777/787
     }
     // CMD B and FD have no independently verified feedback yet.
     return mask;

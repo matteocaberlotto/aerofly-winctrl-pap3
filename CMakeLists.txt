@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(aerofly_winctrl_pap3 VERSION 0.6.0 LANGUAGES C CXX)
+project(aerofly_winctrl_pap3 VERSION 0.7.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(PAP3_BUILD_TESTS "Build host protocol tests" ON)
