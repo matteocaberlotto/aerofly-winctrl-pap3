@@ -2,7 +2,7 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.3.0-alpha1**: retains the validated six rotary selections and LCDs
+**0.3.0-alpha2**: retains the validated six rotary selections and LCDs
 (ALT, HDG, IAS, V/S, CRS left/right). Adds experimental MCP button commands
 and mode-based indicator feedback for the Boeing 737 MAX 9 (`b737_max9`).
 Other 737 variants retain the 0.2.0 rotary/LCD behavior.
@@ -26,8 +26,10 @@ Switch polarity follows our FlightGear PAP3 profile; verify on hardware.
   spring-back. Unknown A/T state is logged and does not send a command.
 - Mode LEDs are derived from SDK mode strings, not physical button presses.
   Only HDG, VS, SPD and ARM were observed in the initial simulator log; other
-  string aliases are provisional. Individual CMD A/B, CWS A/B and FD LEDs
-  remain deliberately off because their independent simulator states are unknown.
+  string aliases are provisional. CMD A now displays the SDK's aggregate
+  `Autopilot.Engaged` flag as a provisional AP indicator. It does not distinguish
+  CMD A, CMD B or CWS engagement. CMD B, CWS A/B and FD LEDs remain off until
+  independent simulator feedback is verified.
 - The V/S window remains as in 0.2.0. C/O can request Mach but numeric Mach
   selection/display is not yet implemented. Bank angle remains unbound.
 - Return the log and note any hardware/virtual cockpit disagreement. New log

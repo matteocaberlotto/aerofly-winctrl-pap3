@@ -247,7 +247,7 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.3.0-alpha1 | MAX 9 MCP buttons + mode feedback");
+        log("WinCtrl PAP3 0.3.0-alpha2 | MAX 9 MCP buttons + mode feedback");
         sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); reset_mcp(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};

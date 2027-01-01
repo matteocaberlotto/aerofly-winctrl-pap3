@@ -194,8 +194,13 @@ int main() {
     assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(7)|mcp::led(12)|mcp::led(17)));
     s.ap_modes[4]="ARM"; s.ap_flags[1]=0;
     assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(12)|mcp::led(17)));
-    s.ap_flags[0]=1; // generic AP engaged does NOT identify CMD A/B
-    assert(!(mcp::feedback(s)&(mcp::led(13)|mcp::led(15))));
+    s.ap_flags[0]=-1; // missing AP state must never light CMD A
+    assert(!(mcp::feedback(s)&mcp::led(13)));
+    s.ap_flags[0]=1; // generic AP engagement displayed provisionally on CMD A only
+    assert(mcp::feedback(s)&mcp::led(13));
+    assert(!(mcp::feedback(s)&(mcp::led(14)|mcp::led(15)|mcp::led(16))));
+    s.ap_flags[0]=0;
+    assert(!(mcp::feedback(s)&mcp::led(13)));
     auto light=mcp::led_report(7,255);
     assert(light[0]==2 && light[6]==73 && light[7]==7 && light[8]==1);
     assert(mcp::led_report(2,255)[8]==255);

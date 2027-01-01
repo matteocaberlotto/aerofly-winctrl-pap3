@@ -116,8 +116,11 @@ inline LedMask feedback(const af::State &s) {
     if(vertical({"ALT","ALT HOLD","ALT HLD"})) mask|=led(11);
     if(vertical({"VS","V/S"})) mask|=led(12);
     if(throttle_armed(s)==1) mask|=led(17);
-    // No SDK per-channel CMD/CWS or FD feedback found. Leave those LEDs dark
-    // rather than misrepresenting the generic Engaged or physical switch state.
+    // The exposed SDK flag is aggregate AP engagement, not a channel state.
+    // Use CMD A as the provisional generic AP indicator. It clears with
+    // simulator disengagement (including disconnection from the virtual MCP).
+    if(s.ap_flags[0]==1) mask|=led(13);
+    // CMD B, CWS and FD have no independently verified feedback yet.
     return mask;
 }
 inline std::array<std::uint8_t,14> led_report(unsigned channel,std::uint8_t value) {
