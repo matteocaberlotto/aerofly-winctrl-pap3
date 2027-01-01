@@ -15,9 +15,15 @@ int main() {
     std::uint8_t seq=255; assert(next_sequence(seq)==255 && seq==1);
     Knob k; std::array<std::uint8_t,32> r{}; r[0]=1;
     assert(k.read(r.data(),r.size())==0);
-    r[4]=2; assert(k.read(r.data(),r.size())==1); assert(k.read(r.data(),r.size())==0);
+    r[4]=1; assert(k.read(r.data(),r.size())==1); assert(k.read(r.data(),r.size())==0);
     r[4]=0; assert(k.read(r.data(),r.size())==0);
-    r[4]=1; assert(k.read(r.data(),r.size())==-1);
+    r[3]=0x80; assert(k.read(r.data(),r.size())==-1);
+    assert(k.read(r.data(),r.size())==0);
+    r[3]=0; assert(k.read(r.data(),r.size())==0);
+    r[4]=2; assert(k.read(r.data(),r.size())==0); // adjacent CRS rotary bit
+    r[4]=0; assert(k.read(r.data(),r.size())==0);
+    r[3]=0x40; assert(k.read(r.data(),r.size())==0); // adjacent HDG bit
+    r[3]=0; r[4]=1; assert(k.read(r.data(),r.size())==1);
     assert(af::to_feet(af::to_meters(12000))==12000);
     assert(af::to_feet(-1)==-1 && af::is737("b737_800") && !af::is737("a320"));
     std::array<tm_uint8,128> stream{}; tm_uint32 size=0,count=0;

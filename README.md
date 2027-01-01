@@ -2,7 +2,7 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.1.0-alpha2**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
+**0.1.0-alpha3**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
 No other knob, autopilot button, LED, or cockpit dimmer is bound. This is a source-only
 proof of concept; neither the Windows binary nor physical hardware has been validated yet.
 
@@ -46,6 +46,14 @@ Example WSL deployment (adjust username and Documents path; OneDrive redirection
 make deploy AEROFLY_DIR="/mnt/c/Users/YOUR_USER/Documents/Aerofly FS 4"
 ```
 
+## Alpha3 encoder correction
+
+Alpha2 on hardware confirmed LCD and one direction of ALT control. Correct the
+off-by-one conversion between FlightGear's one-based button numbers and the
+zero-based raw HID report indices used by X-Plane. ALT decrement is raw bit 23
+(byte 3 bit 7), increment is raw bit 24 (byte 4 bit 0), including the report ID.
+The adjacent raw bit 25 (CRS) is ignored. Diagnostics from Alpha2 remain enabled.
+
 ## Alpha2 diagnostic
 
 - Watch the physical ALT display as Aerofly starts: the DLL sends **12345** for two
@@ -64,7 +72,7 @@ make deploy AEROFLY_DIR="/mnt/c/Users/YOUR_USER/Documents/Aerofly FS 4"
 
 ## Acceptance test
 
-- Log starts with "WinCtrl PAP3 0.1.0-alpha2", then "PAP3 connected".
+- Log starts with "WinCtrl PAP3 0.1.0-alpha3", then "PAP3 connected".
 - Log reports `Aircraft: ...` containing 737 and `ALT RX: ... ft`.
 - Aircraft selected altitude (not actual altitude) appears on the panel; other LCD windows should be blank.
 - Use the virtual altitude knob: the physical display follows.
@@ -88,7 +96,7 @@ send its own log (normally `tm.log` under the Aerofly Documents directory).
 - 100 ft per detent, range 0–50,000 ft (prototype, not a simulator-discovered limit).
 - Absolute selected altitude is written via SDK; whether every 737 honors the message
   is the experiment. Readback is authoritative; LCD never assumes the command succeeded.
-- LCD initialization/segment mapping/commit and ALT button bits 24/25 are taken from the
+- LCD initialization/segment mapping/commit and ALT raw button bits 23/24 (FlightGear button numbers 24/25) are taken from the
   established PAP3 integrations. A worker thread handles HID I/O outside the simulator
   callback. The prototype prefers joystick HID collection; interface choice is untested.
 - LCD brightness is set to a fixed value at startup, and cleared at shutdown;

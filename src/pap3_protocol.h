@@ -44,9 +44,11 @@ struct Knob {
     std::uint8_t prev=0;
     bool seeded=false;
     int read(const std::uint8_t *b, std::size_t n) {
-        // Report ID 1, zero-based raw bits 24/25 = ALT down/up.
+        // Report ID 1: raw index 23 = ALT DEC, index 24 = ALT INC.
+        // FlightGear's button names are one-based; X-Plane's raw hardware indices are zero-based.
+        // The two directions straddle the byte boundary.
         if(!b || n<32 || b[0]!=1) return 0;
-        const auto now=static_cast<std::uint8_t>(b[4]&3);
+        const auto now=static_cast<std::uint8_t>(((b[3] >> 7) & 1u) | ((b[4] & 1u) << 1));
         if(!seeded) { prev=now; seeded=true; return 0; }
         const auto rise=now&~prev; prev=now;
         return ((rise&2)?1:0)-((rise&1)?1:0);

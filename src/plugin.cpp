@@ -177,7 +177,7 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.1.0-alpha2 | ALT-only diagnostic");
+        log("WinCtrl PAP3 0.1.0-alpha3 | ALT-only diagnostic");
         sim={}; selected=-1; pending=-1; steps=0; last_update_ms=0;
         callbacks=parsed_total=aircraft_total=alt_total=parse_errors=0;
         first_header_logged=first_aircraft_logged=first_alt_logged=false;
