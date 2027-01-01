@@ -2,7 +2,7 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.1.0-alpha1**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
+**0.1.0-alpha2**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
 No other knob, autopilot button, LED, or cockpit dimmer is bound. This is a source-only
 proof of concept; neither the Windows binary nor physical hardware has been validated yet.
 
@@ -46,9 +46,25 @@ Example WSL deployment (adjust username and Documents path; OneDrive redirection
 make deploy AEROFLY_DIR="/mnt/c/Users/YOUR_USER/Documents/Aerofly FS 4"
 ```
 
+## Alpha2 diagnostic
+
+- Watch the physical ALT display as Aerofly starts: the DLL sends **12345** for two
+  seconds on HID connection, independently of simulation data. This is a local LCD
+  self-test; it does not send an altitude to Aerofly.
+- The log records HID collection, report-write/read failures, first input report,
+  encoder detents, first SDK UPDATE, first header, aircraft/altitude messages and
+  five-second cumulative telemetry summaries.
+- Aircraft names are decoded as either SDK String (16-bit) or String8.
+- Unknown message payloads are skipped using their declared size.
+- If the shutdown summary reports callbacks=0, the simulator did not call UPDATE
+  while this DLL ran; if callbacks are positive but parsed=0, inspect the first
+  header and parse errors; if altitude reports exist but no aircraft messages,
+  we need to investigate aircraft identification before enabling controls.
+- No changes to the fixed 100 ft test step or altitude command.
+
 ## Acceptance test
 
-- Log starts with "WinCtrl PAP3 0.1.0-alpha1", then "PAP3 connected".
+- Log starts with "WinCtrl PAP3 0.1.0-alpha2", then "PAP3 connected".
 - Log reports `Aircraft: ...` containing 737 and `ALT RX: ... ft`.
 - Aircraft selected altitude (not actual altitude) appears on the panel; other LCD windows should be blank.
 - Use the virtual altitude knob: the physical display follows.

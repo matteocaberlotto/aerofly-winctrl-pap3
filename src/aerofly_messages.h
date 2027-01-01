@@ -15,33 +15,76 @@ inline constexpr double to_meters(int ft) { return ft*meters_per_foot; }
 inline bool is737(std::string name) { return name.find("737")!=std::string::npos; }
 inline constexpr tm_string_hash aircraft_id("Aircraft.Name");
 inline constexpr tm_string_hash alt_id("Autopilot.SelectedAltitude");
+struct ReceiveStats {
+    tm_uint32 parsed=0, aircraft_messages=0, altitude_messages=0;
+    tm_uint32 aircraft_type=0, altitude_type=0;
+    tm_uint32 aircraft_bytes=0, altitude_bytes=0;
+    tm_uint32 error_offset=0;
+    const char *error=nullptr;
+    tm_msg_header problem_header{};
+    double altitude_raw=0;
+    bool altitude_decoded=false;
+    tm_msg_header first_header{};
+    bool has_first=false;
+};
+inline std::string aircraft_name(const tm_uint8 *data, tm_uint32 n, tm_msg_data_type type) {
+    std::string name;
+    if(type==tm_msg_data_type::String8) {
+        for(tm_uint32 i=0;i<n && i<255 && data[i];++i) name+=static_cast<char>(data[i]);
+    } else if(type==tm_msg_data_type::String) {
+        for(tm_uint32 i=0;i+sizeof(tm_chartype)<=n && name.size()<255;i+=sizeof(tm_chartype)) {
+            tm_chartype c=0; std::memcpy(&c,data+i,sizeof c);
+            if(!c) break;
+            name+=c<128?static_cast<char>(c):'?';
+        }
+    }
+    return name;
+}
 struct State {
     std::string aircraft;
     int altitude=-1;
     bool new_altitude=false;
     bool new_aircraft=false;
-    void receive(const tm_uint8 *data, tm_uint32 size, tm_uint32 count) {
+    ReceiveStats receive(const tm_uint8 *data, tm_uint32 size, tm_uint32 count) {
         new_altitude=new_aircraft=false;
-        if(!data) return;
-        // Parse and validate message boundaries before using SDK parser.
+        ReceiveStats stats;
+        if(!data) { if(size || count) stats.error="null buffer"; return stats; }
         tm_uint32 p=0; int found=-1; bool have_alt=false;
-        for(tm_uint32 i=0;i<count && p<=size && size-p>=sizeof(tm_msg_header);++i) {
+        for(tm_uint32 i=0;i<count;++i) {
+            if(p>size || size-p<sizeof(tm_msg_header)) {
+                stats.error="truncated header"; stats.error_offset=p; break;
+            }
             auto hpos=p;
             const auto h=tm_external_message::GetHeaderFromByteStream(data,hpos);
+            if(!stats.has_first) { stats.has_first=true; stats.first_header=h; }
             if(h.Magic!=tm_msg_header::TM_MSG_HEADER_MAGIC_COOKIE ||
-               h.MessageSize<sizeof(tm_msg_header) || h.MessageSize>tm_external_message::GetMaxSize() ||
-               h.MessageSize>size-p) break;
-            auto msg=tm_external_message::GetFromByteStream(data,p);
-            if(msg.GetID()==aircraft_id.GetHash() && msg.GetDataType()==tm_msg_data_type::String &&
-               msg.GetDataSize()>=sizeof(tm_chartype)) {
-                std::string next=msg.GetString().c_str();
-                if(next!=aircraft) { aircraft=next; altitude=-1; new_aircraft=true; }
-            } else if(msg.GetID()==alt_id.GetHash() && msg.GetDataType()==tm_msg_data_type::Double &&
-                      msg.GetDataSize()==sizeof(double)) {
-                found=to_feet(msg.GetDouble()); have_alt=true;
+               h.MessageSize<sizeof(tm_msg_header) || h.MessageSize>size-p) {
+                stats.error="invalid header"; stats.problem_header=h; stats.error_offset=p; break;
             }
+            // Read only relevant payloads; skip unknown messages using the advertised
+            // message size even if their payload is larger than SDK's fixed buffer.
+            const auto n=static_cast<tm_uint32>(h.MessageSize-sizeof(tm_msg_header));
+            const auto *payload=data+hpos;
+            ++stats.parsed;
+            if(h.MessageID==aircraft_id.GetHash()) {
+                ++stats.aircraft_messages; stats.aircraft_type=static_cast<tm_uint32>(h.DataType); stats.aircraft_bytes=n;
+                if((h.DataType==tm_msg_data_type::String && n>=sizeof(tm_chartype)) ||
+                   (h.DataType==tm_msg_data_type::String8 && n>=1)) {
+                    auto next=aircraft_name(payload,n,h.DataType);
+                    if(next!=aircraft) { aircraft=next; altitude=-1; new_aircraft=true; }
+                }
+            } else if(h.MessageID==alt_id.GetHash()) {
+                ++stats.altitude_messages; stats.altitude_type=static_cast<tm_uint32>(h.DataType); stats.altitude_bytes=n;
+                if(h.DataType==tm_msg_data_type::Double && n==sizeof(double)) {
+                    double value=0; std::memcpy(&value,payload,sizeof value);
+                    stats.altitude_raw=value; stats.altitude_decoded=true;
+                    found=to_feet(value); have_alt=true;
+                }
+            }
+            p+=h.MessageSize;
         }
         if(have_alt) { altitude=found; new_altitude=true; }
+        return stats;
     }
 };
 inline bool write_altitude(int ft, tm_uint8 *out, tm_uint32 cap, tm_uint32 &size, tm_uint32 &count) {

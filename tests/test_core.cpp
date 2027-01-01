@@ -26,5 +26,33 @@ int main() {
     af::State s; s.receive(stream.data(),size,count);
     assert(s.altitude==12000 && s.new_altitude);
     s.receive(stream.data(),size-1,count); assert(!s.new_altitude);
+    // Build a wire-format aircraft message independently of SDK string conversion.
+    std::array<tm_uint8,512> rx{};
+    tm_msg_header header(af::aircraft_id,tm_msg_data_type::String8,
+                         tm_msg_flag_set{tm_msg_flag::Value},tm_msg_access::Read,tm_msg_unit::None);
+    const char id[]="b737_800";
+    header.MessageSize=sizeof(header)+sizeof(id);
+    std::memcpy(rx.data(),&header,sizeof(header));
+    std::memcpy(rx.data()+sizeof(header),id,sizeof(id));
+    auto stats=s.receive(rx.data(),header.MessageSize,1);
+    assert(stats.parsed==1 && stats.aircraft_messages==1 && !stats.error);
+    assert(s.aircraft=="b737_800" && s.new_aircraft && s.altitude==-1);
+    const tm_chartype wide[]={'b','7','3','7','9','0','0',0};
+    header.DataType=tm_msg_data_type::String;
+    header.MessageSize=sizeof(header)+sizeof(wide);
+    std::memcpy(rx.data(),&header,sizeof(header));
+    std::memcpy(rx.data()+sizeof(header),wide,sizeof(wide));
+    stats=s.receive(rx.data(),header.MessageSize,1);
+    assert(s.aircraft=="b737900" && stats.aircraft_type==static_cast<unsigned>(tm_msg_data_type::String));
+    tm_msg_header unknown;
+    unknown.MessageSize=sizeof(unknown)+100;
+    std::memcpy(rx.data(),&unknown,sizeof(unknown));
+    std::memcpy(rx.data()+unknown.MessageSize,stream.data(),size);
+    stats=s.receive(rx.data(),unknown.MessageSize+size,2);
+    assert(!stats.error && stats.parsed==2 && stats.altitude_decoded && s.altitude==12000);
+    unknown.Magic=0;
+    std::memcpy(rx.data(),&unknown,sizeof(unknown));
+    stats=s.receive(rx.data(),unknown.MessageSize+size,2);
+    assert(stats.error && stats.parsed==0);
     std::cout << "Protocol and SDK tests OK\n";
 }
