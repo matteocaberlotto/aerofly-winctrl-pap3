@@ -2,10 +2,12 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.3.0-alpha2**: retains the validated six rotary selections and LCDs
+**0.3.1**: retains the validated six rotary selections and LCDs
 (ALT, HDG, IAS, V/S, CRS left/right). Adds experimental MCP button commands
 and mode-based indicator feedback for the Boeing 737 MAX 9 (`b737_max9`).
 Other 737 variants retain the 0.2.0 rotary/LCD behavior.
+
+0.3.1 recognizes the MAX 9 active vertical mode `HOLD` for the ALT HLD LED.
 
 ## MAX 9 MCP alpha test
 

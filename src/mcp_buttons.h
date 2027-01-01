@@ -113,7 +113,7 @@ inline LedMask feedback(const af::State &s) {
         vertical({"GS","G/S","GLIDESLOPE","FLARE"}) || lateral({"APP","APPROACH"});
     if(!approach && lateral({"VOR","LOC","VOR LOC","VOR/LOC"})) mask|=led(9);
     if(approach) mask|=led(10);
-    if(vertical({"ALT","ALT HOLD","ALT HLD"})) mask|=led(11);
+    if(vert=="HOLD" || vertical({"ALT","ALT HOLD","ALT HLD"})) mask|=led(11);
     if(vertical({"VS","V/S"})) mask|=led(12);
     if(throttle_armed(s)==1) mask|=led(17);
     // The exposed SDK flag is aggregate AP engagement, not a channel state.

@@ -192,6 +192,11 @@ int main() {
     s.ap_flags[1]=1;
     assert(mcp::command({40,true},s).value==-1);
     assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(7)|mcp::led(12)|mcp::led(17)));
+    // MAX 9 reports "HOLD" when ALT HLD is active.
+    s.vertical_mode="HOLD";
+    assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(7)|mcp::led(11)|mcp::led(17)));
+    s.vertical_mode="VS";
+    assert(!(mcp::feedback(s)&mcp::led(11)));
     s.ap_modes[4]="ARM"; s.ap_flags[1]=0;
     assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(12)|mcp::led(17)));
     s.ap_flags[0]=-1; // missing AP state must never light CMD A
