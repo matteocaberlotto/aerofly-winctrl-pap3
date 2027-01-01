@@ -252,7 +252,7 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.5.0-alpha2 | 737 and Airbus FCU profiles");
+        log("WinCtrl PAP3 0.6.0-alpha1 | 737, Airbus, 777 and 787 profiles");
         sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); reset_mcp(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
@@ -338,12 +338,12 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         }
         if(sim.mach_known && last_mach!=static_cast<int>(sim.mach)) {
             last_mach=static_cast<int>(sim.mach);
-            log(sim.mach?(mcp::is_airbus(mcp::profile(sim.aircraft))?"Speed mode: MACH (numeric display unavailable; FCU steps enabled)":"Speed mode: MACH (IAS disabled)"):"Speed mode: IAS");
+            log(sim.mach?(mcp::relative_mask(mcp::profile(sim.aircraft))?"Speed mode: MACH (numeric display unavailable; relative steps enabled)":"Speed mode: MACH (IAS disabled)"):"Speed mode: IAS");
         }
         if(last_vertical_mode!=sim.vertical_mode) {
             last_vertical_mode=sim.vertical_mode; log("Vertical mode: "+last_vertical_mode);
         }
-        if(af::is737(sim.aircraft) || mcp::is_airbus(mcp::profile(sim.aircraft))) {
+        if(af::is737(sim.aircraft) || mcp::is_supported(sim.aircraft)) {
             for(std::size_t m=0;m<5;++m) {
                 if(sim.ap_mode_seen[m] && (!last_ap_mode_seen[m] || sim.ap_modes[m]!=last_ap_modes[m])) {
                     last_ap_mode_seen[m]=true; last_ap_modes[m]=sim.ap_modes[m];
@@ -384,7 +384,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         for(std::size_t f=0;f<pap3::field_count;++f) {
             const int prior=selected[f].exchange(confirmed[f]);
             if(mcp::relative_mask(active_profile)&(1u<<f)) {
-                // Airbus FCU step controls must work even in managed/Mach mode
+                // FCU/MCP relative step controls must work even in managed/Mach mode
                 // or when a particular numeric window is unavailable.
                 pending[f]=pap3::unavailable;
                 if(prior!=confirmed[f])

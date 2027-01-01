@@ -2,10 +2,10 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.5.0-alpha2**: adds eight inventory-driven Airbus FCU profiles to the
-four previously tested Boeing 737 profiles. The Boeing bindings and
-absolute rotary targets are unchanged. Airbus FCU inputs use their own
-signed Step messages and push/pull actions.
+**0.6.0-alpha1**: adds the 777-300ER, 777F, 787 and 787-9 to the
+12 previously tested 737 and Airbus profiles. The 777/787 share their own
+MCP commands and relative Step rotaries. The 737 and Airbus paths are
+unchanged.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -13,14 +13,76 @@ signed Step messages and push/pull actions.
 | 737-800 NG | `b737_800` | Tested |
 | 737-900 NG | `b737_900` | Tested |
 | 737 Classic | `b737` | Tested |
-| A319 | `a319` | Alpha |
-| A320 | `a320` | Alpha |
-| A320neo | `a320_neo` | Alpha |
-| A321 | `a321` | Alpha |
-| A321XLR | `a321_xlr` | Alpha |
-| A330-300 | `a330_300` | Alpha |
-| A350-1000 | `a350_1000` | Alpha |
-| A380 | `a380` | Alpha |
+| A319 | `a319` | Tested |
+| A320 | `a320` | Tested |
+| A320neo | `a320_neo` | Tested |
+| A321 | `a321` | Tested |
+| A321XLR | `a321_xlr` | Tested |
+| A330-300 | `a330_300` | Tested |
+| A350-1000 | `a350_1000` | Tested |
+| A380 | `a380` | Tested |
+| 777-300ER | `b777_300er` | Alpha |
+| 777F | `b777f` | Alpha |
+| 787 | `b787` | Alpha |
+| 787-9 | `b787_9` | Alpha |
+
+## 777 / 787 MCP acceptance test (0.6.0)
+
+The two 777 inventories match each other for AP/course controls, senders
+and AP input message/type mappings; the two 787 inventories also match.
+The relevant MCP actions below are identical across all four.
+
+- Check ALT, HDG, IAS, V/S rotary directions and SDK display readback.
+  The four primary encoders send individual Step messages. Clockwise
+  sends +1 for ALT and SPD, -1 for HDG and V/S, mirroring TMD control
+  metadata; verify actual cockpit direction.
+- The simulator controls its own altitude increment and IAS/Mach/FPA
+  step sizes. Numeric Mach/FPA are not available in the documented
+  per-field SDK messages; Mach blanks the IAS window but the speed
+  rotary remains enabled. IAS/HDG/VS show SDK numeric selected values
+  without exact window visibility or FPA rendering.
+- CRS L/R use SDK course messages only when actual values arrive;
+  no widebody MCP course controls were identified in the inventories.
+- CMD A/B use the same Master Event with values 1 and 2, respectively.
+  The CMD A LED is still aggregate AP engagement, not a channel state.
+- The two virtual A/T arm switches share one Step message, operated by
+  the PAP3 spring-return A/T switch using the observed aggregate state.
+- CWS A selects HDG HOLD and CWS B toggles V/S/FPA (there are no separate
+  CWS controls). Their LEDs use active HDG/TRK HOLD and FPA modes,
+  not a fabricated switch state.
+- HDG SEL and FD L/R remain separate controls. SPD INTV and ALT INTV
+  retain their confirmed Toggle and Event qualifiers. Dedicated
+  787 speed/heading/altitude transfer and bank limit are not mapped.
+- LED mode-name aliases, including TRK SEL, FLCH SPD, THR REF and FPA,
+  require simulator confirmation. CMD B and FD independent feedback
+  remain deferred.
+
+| PAP3 | SDK message | Qualifier / value |
+|---|---|---|
+| ALT rotary | Autopilot.SelectedAltitude | Step +/-1 |
+| HDG rotary | Autopilot.SelectedHeading | Step inverted |
+| IAS rotary | Autopilot.SelectedSpeed | Step +/-1 |
+| V/S rotary | Autopilot.SelectedVerticalSpeed | Step inverted |
+| N1 | Autopilot.Thrust | Event |
+| SPEED | Autopilot.Speed | Event |
+| VNAV | Autopilot.VerticalNavigation | Toggle |
+| LVL CHG | Autopilot.FlightLevelChange | Event |
+| HDG SEL | Autopilot.Heading | Event |
+| LNAV | Autopilot.ManagedHeading | Toggle |
+| VOR LOC | Autopilot.Localizer | Toggle |
+| APP | Autopilot.Approach | Toggle |
+| ALT HOLD | Autopilot.AltitudeHold | Event |
+| V/S | Autopilot.VerticalSpeed | Event |
+| CMD A | Autopilot.Master | Event 1 |
+| CMD B | Autopilot.Master | Event 2 |
+| CWS A | Autopilot.HeadingHold | Event |
+| CWS B | Autopilot.UseFlightPathAngle | Toggle |
+| C/O | Autopilot.UseMachNumber | Toggle |
+| SPD INTV | Autopilot.SpeedIntervention | Toggle |
+| ALT INTV | Autopilot.AltitudeIntervention | Event |
+| FD L/R | Autopilot.FlightDirector0/1 | Step |
+| A/T ARM | Autopilot.ThrottleArm | Step |
+| DISENGAGE | Autopilot.Disengage | Event |
 
 ## Airbus FCU acceptance test (0.5.0)
 

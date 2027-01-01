@@ -32,7 +32,7 @@ inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"
 // Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
 inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
 inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
-enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380 };
+enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380, B777ER, B777F, B787, B7879 };
 inline Profile profile(const std::string &name) {
     if(name=="b737") return Profile::Classic;
     if(name=="b737_800") return Profile::Ng800;
@@ -46,6 +46,10 @@ inline Profile profile(const std::string &name) {
     if(name=="a330_300") return Profile::A330;
     if(name=="a350_1000") return Profile::A350;
     if(name=="a380") return Profile::A380;
+    if(name=="b777_300er") return Profile::B777ER;
+    if(name=="b777f") return Profile::B777F;
+    if(name=="b787") return Profile::B787;
+    if(name=="b787_9") return Profile::B7879;
     return Profile::Unsupported;
 }
 inline bool is_supported(const std::string &name) { return profile(name)!=Profile::Unsupported; }
@@ -63,12 +67,19 @@ inline const char *profile_name(Profile p) {
         case Profile::A330: return "A330-300";
         case Profile::A350: return "A350-1000";
         case Profile::A380: return "A380";
+        case Profile::B777ER: return "777-300ER";
+        case Profile::B777F: return "777F";
+        case Profile::B787: return "787";
+        case Profile::B7879: return "787-9";
         default: return "unmapped";
     }
 }
 inline bool is_airbus(Profile p) {
     return p==Profile::A319 || p==Profile::A320 || p==Profile::A320Neo ||
         p==Profile::A321 || p==Profile::A321Xlr || p==Profile::A330 || p==Profile::A350 || p==Profile::A380;
+}
+inline bool is_boeing_widebody(Profile p) {
+    return p==Profile::B777ER || p==Profile::B777F || p==Profile::B787 || p==Profile::B7879;
 }
 inline bool shared_fd(Profile p) { return p==Profile::A350 || p==Profile::A380; }
 inline bool native_hold(Profile p) { return p==Profile::A330 || shared_fd(p); }
@@ -100,7 +111,19 @@ inline constexpr Binding rotary[]={
     {"V/S step",tm_string_hash("Autopilot.SelectedVerticalSpeed"),Flag::Step}
 };
 }
-inline unsigned relative_mask(Profile p) { return is_airbus(p)?0x0fu:0u; }
+namespace widebody {
+inline constexpr Binding thrust{"N1 / THR",tm_string_hash("Autopilot.Thrust"),Flag::Event};
+inline constexpr Binding speed{"SPEED",tm_string_hash("Autopilot.Speed"),Flag::Event};
+inline constexpr Binding flch{"LVL CHG / FLCH",tm_string_hash("Autopilot.FlightLevelChange"),Flag::Event};
+inline constexpr Binding hdg{"HDG SEL",tm_string_hash("Autopilot.Heading"),Flag::Event};
+inline constexpr Binding hold{"ALT HOLD",tm_string_hash("Autopilot.AltitudeHold"),Flag::Event};
+inline constexpr Binding vs{"V/S",tm_string_hash("Autopilot.VerticalSpeed"),Flag::Event};
+inline constexpr Binding ap1{"CMD A / AP1",tm_string_hash("Autopilot.Master"),Flag::Event};
+inline constexpr Binding ap2{"CMD B / AP2",tm_string_hash("Autopilot.Master"),Flag::Event};
+inline constexpr Binding heading_hold{"CWS A / HDG HOLD",tm_string_hash("Autopilot.HeadingHold"),Flag::Event};
+inline constexpr Binding fpa{"CWS B / V/S FPA",tm_string_hash("Autopilot.UseFlightPathAngle"),Flag::Toggle};
+}
+inline unsigned relative_mask(Profile p) { return (is_airbus(p)||is_boeing_widebody(p))?0x0fu:0u; }
 struct Action { int raw; bool pressed; };
 struct Buttons {
     std::uint64_t prev=0;
@@ -135,6 +158,7 @@ inline int throttle_armed(const af::State &s) {
     const auto &v=s.ap_modes[4];
     if(one_of(v,{"","OFF","DISARM","DISARMED"})) return 0;
     if(one_of(v,{"ARM","SPD","SPEED","MCP SPD","FMC SPD","N1","THR","THR HLD","THR HOLD","RETARD","IDLE","HOLD"})) return 1;
+    if(is_boeing_widebody(profile(s.aircraft)) && one_of(v,{"THR REF","THR REF MODE","MACH","MCP MACH","FMC MACH"})) return 1;
     return -1;
 }
 struct Command { const Binding *binding=nullptr; double value=1.0; };
@@ -165,15 +189,47 @@ inline Command airbus_command(Action a,Profile p) {
         default: return {};
     }
 }
+inline Command widebody_command(Action a,const af::State &s) {
+    using namespace widebody;
+    // The four widebodies share FD/AT signed steps and normal Boeing mode
+    // names, but several MCP keys specify Event rather than Toggle.
+    if(a.raw==27) return {&fd_l,a.pressed?1.0:-1.0};
+    if(a.raw==29) return {&fd_r,a.pressed?1.0:-1.0};
+    if(!a.pressed) return {};
+    switch(a.raw) {
+        case 0: return {&thrust,1};
+        case 1: return {&speed,1};
+        case 3: return {&flch,1};
+        case 4: return {&hdg,1};
+        case 8: return {&hold,1};
+        case 9: return {&vs,1};
+        case 10: return {&ap1,1};
+        case 11: return {&heading_hold,1};
+        case 12: return {&ap2,2};
+        case 13: return {&fpa,1};
+        case 32: return {&disconnect,1};
+        case 40: {
+            const auto armed=throttle_armed(s);
+            return armed>=0?Command{&at_arm,armed?-1.0:1.0}:Command{};
+        }
+        // Unchanged Toggle/Event qualifiers were checked in all inventories:
+        // VNAV, LNAV, LOC, APP, C/O, SPD INTV and ALT INTV.
+        case 2: case 5: case 6: case 7: case 14: case 15: case 16:
+            return {&momentary[a.raw],1};
+        default: return {};
+    }
+}
 inline Command relative_step(Profile p,pap3::Field f,int sign) {
-    if(!is_airbus(p) || f>pap3::VS || sign==0) return {};
-    // The inventories agree: HDG OnRotate sends -1; other FCU knobs +1.
-    const double value=(sign>0?1.0:-1.0)*(f==pap3::HDG?-1.0:1.0);
+    if(!relative_mask(p) || f>pap3::VS || sign==0) return {};
+    // HDG OnRotate sends -1 for Airbus and Boeing widebody. VS OnStep
+    // sends -1 on widebody, whereas Airbus VC controls use +1.
+    const bool reverse=f==pap3::HDG || (f==pap3::VS && is_boeing_widebody(p));
+    const double value=(sign>0?1.0:-1.0)*(reverse?-1.0:1.0);
     return {&airbus::rotary[f],value};
 }
 inline pap3::Values display_values(const af::State &s) {
     const auto p=profile(s.aircraft);
-    auto v=(af::is737(s.aircraft)||is_airbus(p))?s.values:pap3::empty_values();
+    auto v=(af::is737(s.aircraft)||is_supported(s.aircraft))?s.values:pap3::empty_values();
     if(s.mach) v[pap3::IAS]=pap3::unavailable;
     // Explicit SDK managed-speed flag only; heading/VS window visibility
     // and numeric Mach/FPA are not exposed by the documented interface.
@@ -184,6 +240,7 @@ inline Command command(Action a,const af::State &s) {
     const auto p=profile(s.aircraft);
     if(p==Profile::Unsupported) return {};
     if(is_airbus(p)) return airbus_command(a,p);
+    if(is_boeing_widebody(p)) return widebody_command(a,s);
     if(a.raw>=0 && a.raw<17 && a.pressed) {
         if(p==Profile::Classic) {
             // The Classic inventory exposes EPR/FMS through the same Thrust/
@@ -276,7 +333,17 @@ inline LedMask feedback(const af::State &s) {
     // Use CMD A as the provisional generic AP indicator. It clears with
     // simulator disengagement (including disconnection from the virtual MCP).
     if(s.ap_flags[0]==1) mask|=led(13);
-    // CMD B, CWS and FD have no independently verified feedback yet.
+    // Extra FMA aliases are scoped to the new widebody profiles. They are
+    // active mode indications, not inferred hardware selector/servo states.
+    if(is_boeing_widebody(p)) {
+        if(one_of(at,{"THR REF","THR REF MODE"})) mask|=led(3);
+        if(one_of(at,{"MACH","MCP MACH","FMC MACH"})) mask|=led(4);
+        if(vertical({"FLCH SPD","FLCH SPEED"})) mask|=led(6);
+        if(lateral({"TRK","TRK SEL"})) mask|=led(7);
+        if(one_of(lat,{"HDG HOLD","TRK HOLD"})) mask|=led(14); // CWS A = HDG HOLD
+        if(vert=="FPA") mask|=led(12)|led(16); // CWS B = FPA
+    }
+    // CMD B and FD have no independently verified feedback yet.
     return mask;
 }
 inline std::array<std::uint8_t,14> led_report(unsigned channel,std::uint8_t value) {

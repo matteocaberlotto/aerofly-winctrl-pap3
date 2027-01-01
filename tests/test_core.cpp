@@ -336,7 +336,59 @@ int main() {
     assert(!mcp::relative_step(mcp::Profile::Max9,IAS,1).binding);
     s.ap_flags[2]=1;
     assert(mcp::display_values(s)==s.values);
-    for(const char *aircraft:{"b737_unknown","a320_unknown",""}) {
+    // Widebody: the 777 and 787 inventories use one Master event with
+    // distinct payloads, and native Event qualifiers for six MCP buttons.
+    for(const char *aircraft:{"b777_300er","b777f","b787","b787_9"}) {
+        s={}; s.aircraft=aircraft;
+        const auto p=mcp::profile(s.aircraft);
+        assert(mcp::is_boeing_widebody(p) && mcp::relative_mask(p)==15 && !mcp::is_airbus(p));
+        for(auto raw:{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,32}) {
+            const auto c=mcp::command({raw,true},s);
+            assert(c.binding && c.value==(raw==12?2:1));
+            assert(!mcp::command({raw,false},s).binding);
+            size=count=0;
+            assert(mcp::write_command(c,tx.data(),tx.size(),size,count));
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            double raw_value{}; std::memcpy(&raw_value,tx.data()+pos,sizeof raw_value);
+            assert(h.MessageID==c.binding->id.GetHash() && h.Flags.IsSet(c.binding->flag));
+            assert(raw_value==c.value);
+            if(raw==0||raw==1||raw==3||raw==4||raw==8||raw==9||raw==10||raw==11||raw==12||raw==16||raw==32)
+                assert(c.binding->flag==tm_msg_flag::Event);
+            else assert(c.binding->flag==tm_msg_flag::Toggle);
+        }
+        const auto ap1=mcp::command({10,true},s),ap2=mcp::command({12,true},s);
+        assert(ap1.binding->id.GetHash()==tm_string_hash("Autopilot.Master").GetHash());
+        assert(ap2.binding->id.GetHash()==ap1.binding->id.GetHash() && ap2.value==2);
+        assert(mcp::command({11,true},s).binding==&mcp::widebody::heading_hold);
+        assert(mcp::command({13,true},s).binding==&mcp::widebody::fpa);
+        assert(mcp::command({27,true},s).binding==&mcp::fd_l && mcp::command({27,false},s).value==-1);
+        assert(mcp::command({29,true},s).binding==&mcp::fd_r && mcp::command({29,false},s).value==-1);
+        assert(!mcp::command({40,true},s).binding);
+        s.ap_mode_seen[4]=true; s.ap_modes[4]="";
+        assert(mcp::command({40,true},s).value==1);
+        s.ap_modes[4]="THR REF";
+        assert(mcp::command({40,true},s).value==-1);
+        for(auto f:{ALT,HDG,IAS,VS}) for(int sign:{-1,1}) {
+            auto c=mcp::relative_step(p,f,sign);
+            assert(c.binding==&mcp::airbus::rotary[f] && c.binding->flag==tm_msg_flag::Step);
+            assert(c.value==sign*((f==HDG||f==VS)?-1:1));
+        }
+        assert(!mcp::relative_step(p,CRS_L,1).binding);
+        s.values={12000,270,240,-1500,45,180};
+        s.ap_flags[2]=1;
+        assert(mcp::display_values(s)==s.values); // no Airbus managed dashes
+        s.mach=true; assert(mcp::display_values(s)[IAS]==unavailable);
+        assert(mcp::relative_step(p,IAS,1).binding);
+        s.ap_flags[0]=1; s.ap_flags[1]=1; s.ap_modes[0]="TRK SEL"; s.vertical_mode="FLCH SPD";
+        assert(mcp::feedback(s)==(mcp::led(3)|mcp::led(6)|mcp::led(7)|mcp::led(13)|mcp::led(17)));
+        s.ap_modes[0]="HDG HOLD"; s.vertical_mode="FPA";
+        assert(mcp::feedback(s)&mcp::led(14));
+        assert(mcp::feedback(s)&mcp::led(12));
+        assert(mcp::feedback(s)&mcp::led(16));
+        assert(!(mcp::feedback(s)&(mcp::led(15)|mcp::led(18)|mcp::led(19))));
+    }
+    for(const char *aircraft:{"b737_unknown","b777_unknown","b787_unknown","a320_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));
         assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
