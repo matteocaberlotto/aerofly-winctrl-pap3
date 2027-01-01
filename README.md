@@ -2,22 +2,22 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.1.0-alpha3**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
-No other knob, autopilot button, LED, or cockpit dimmer is bound. This is a source-only
-proof of concept; neither the Windows binary nor physical hardware has been validated yet.
+**0.2.0-alpha1**: Boeing 737 family, all six rotary selections and their LCD
+windows (ALT, HDG, IAS, V/S, CRS left/right). ALT was validated on hardware in
+v0.1.0; the new bindings need simulator/hardware validation.
 
 ## Build (WSL / Ubuntu)
 
 From the repository root:
 
 ```sh
-make setup
 make test
 make
 ```
 
-The first build downloads HIDAPI 0.14.0 via CMake if a compatible package is not
-already installed. Output: `build/win/winctrl-pap3.dll`.
+For a new environment only, run `make setup` first. The first build downloads
+HIDAPI 0.14.0 via CMake if no compatible package is already installed.
+Output: `build/win/winctrl-pap3.dll`.
 
 Alternatively, use Visual Studio 2022 and CMake in a Windows developer terminal:
 
@@ -32,12 +32,12 @@ Output: `build/native/Release/winctrl-pap3.dll`.
 ## Installation
 
 1. Close Aerofly FS 4 and SimAppPro, and any other software controlling the PAP3.
-2. Copy the DLL into the actual Windows Documents folder:
+2. Replace the DLL in the actual Windows Documents folder:
    `Documents/Aerofly FS 4/external_dll/` (create the subfolder if needed).
    Do not copy it to the Steam aircraft installation directory.
-3. Disable ALT knob bindings in Aerofly's joystick control settings to avoid duplicate inputs.
+3. Disable native Aerofly joystick bindings for the six rotary encoders to prevent duplicate inputs.
 4. Plug in PAP3 and start Aerofly FS 4. Load a Boeing 737 with its MCP powered.
-5. The log is written beside the DLL as `winctrl-pap3.log` (using the Windows Documents known folder).
+5. The log is written beside the DLL as `winctrl-pap3.log`.
 6. To uninstall, close the simulator and remove the DLL.
 
 Example WSL deployment (adjust username and Documents path; OneDrive redirection may differ):
@@ -46,64 +46,54 @@ Example WSL deployment (adjust username and Documents path; OneDrive redirection
 make deploy AEROFLY_DIR="/mnt/c/Users/YOUR_USER/Documents/Aerofly FS 4"
 ```
 
-## Alpha3 encoder correction
+Manual copy from WSL:
 
-Alpha2 on hardware confirmed LCD and one direction of ALT control. Correct the
-off-by-one conversion between FlightGear's one-based button numbers and the
-zero-based raw HID report indices used by X-Plane. ALT decrement is raw bit 23
-(byte 3 bit 7), increment is raw bit 24 (byte 4 bit 0), including the report ID.
-The adjacent raw bit 25 (CRS) is ignored. Diagnostics from Alpha2 remain enabled.
+```sh
+explorer.exe "$(wslpath -w "$PWD/build/win")"
+```
 
-## Alpha2 diagnostic
+## Acceptance test (737-800 NG)
 
-- Watch the physical ALT display as Aerofly starts: the DLL sends **12345** for two
-  seconds on HID connection, independently of simulation data. This is a local LCD
-  self-test; it does not send an altitude to Aerofly.
-- The log records HID collection, report-write/read failures, first input report,
-  encoder detents, first SDK UPDATE, first header, aircraft/altitude messages and
-  five-second cumulative telemetry summaries.
-- Aircraft names are decoded as either SDK String (16-bit) or String8.
-- Unknown message payloads are skipped using their declared size.
-- If the shutdown summary reports callbacks=0, the simulator did not call UPDATE
-  while this DLL ran; if callbacks are positive but parsed=0, inspect the first
-  header and parse errors; if altitude reports exist but no aircraft messages,
-  we need to investigate aircraft identification before enabling controls.
-- No changes to the fixed 100 ft test step or altitude command.
+1. Verify ALT is still bidirectional, 100 ft each direction.
+2. For each of HDG, IAS, V/S and CRS L/R, rotate the virtual knob first, then the
+   physical knob in both directions. Check both LCDs match.
+3. Test HDG and course wrap at 359/000. Test V/S positive and negative values
+   with the V/S mode selected in the simulator.
+4. In IAS mode, one detent changes speed by 1 kt. In Mach mode the IAS window
+   is intentionally blank and its knob disabled (Mach support is deferred).
+5. Confirm the six displays agree after changing multiple knobs quickly.
+6. Close the simulator; the LCD should clear.
 
-## Acceptance test
+If a feature fails, report individual direction and feedback and send the log.
+The existing ALT 12345 two-second local self-test and diagnostic log are retained.
 
-- Log starts with "WinCtrl PAP3 0.1.0-alpha3", then "PAP3 connected".
-- Log reports `Aircraft: ...` containing 737 and `ALT RX: ... ft`.
-- Aircraft selected altitude (not actual altitude) appears on the panel; other LCD windows should be blank.
-- Use the virtual altitude knob: the physical display follows.
-- Turn PAP3 ALT clockwise and counterclockwise: one detent changes altitude by 100 ft
-  in each direction and the virtual MCP display follows.
-- Rapid turns should converge to the simulator's reported altitude without drift.
-- Leave the 737: ALT commands are disabled; the LCD should blank.
-- Close the simulator: LCD is cleared and the HID handle released.
+## Binding specification
 
-If anything fails, report exact 737 variant, what happened in the virtual and physical
-displays, and send the log. If Aerofly crashes or fails to start, remove the DLL and
-send its own log (normally `tm.log` under the Aerofly Documents directory).
+| Field | SDK message | SDK unit | MCP unit / detent | Raw HID down / up |
+|---|---|---|---|---|
+| ALT | Autopilot.SelectedAltitude | m | ft / 100 | 23 / 24 |
+| HDG | Autopilot.SelectedHeading | rad | deg / 1 | 21 / 22 |
+| IAS | Autopilot.SelectedAirspeed | m/s | kt / 1 | 19 / 20 |
+| V/S | Autopilot.SelectedVerticalSpeed | m/s | ft/min / 100 | 38 / 39 |
+| CRS L | Navigation.SelectedCourse1 | rad | deg / 1 | 17 / 18 |
+| CRS R | Navigation.SelectedCourse2 | rad | deg / 1 | 25 / 26 |
 
-## Notes
+All six are Double / Value / ReadWrite in the official SDK sample.
+Aircraft name via `Aircraft.Name`. Read-only Mach state via
+`Autopilot.UseMachNumber`; V/S mode name via `Autopilot.ActiveVerticalMode`
+is logged for future visibility logic.
 
-- Official IPACS 2025-06-05 External DLL interface, version 2.
-- `Aircraft.Name` and `Autopilot.SelectedAltitude`; latter is Double, ReadWrite, Value,
-  Meter. Conversion: 1 ft = 0.3048 m.
-- Provisional 737 family detection: substring "737" in short aircraft name; not yet
-  validated with the actual Aerofly identifier.
-- 100 ft per detent, range 0–50,000 ft (prototype, not a simulator-discovered limit).
-- Absolute selected altitude is written via SDK; whether every 737 honors the message
-  is the experiment. Readback is authoritative; LCD never assumes the command succeeded.
-- LCD initialization/segment mapping/commit and ALT raw button bits 23/24 (FlightGear button numbers 24/25) are taken from the
-  established PAP3 integrations. A worker thread handles HID I/O outside the simulator
-  callback. The prototype prefers joystick HID collection; interface choice is untested.
-- LCD brightness is set to a fixed value at startup, and cleared at shutdown;
-  this is not cockpit dimmer synchronization.
-- The portable core tests cover message bounds, unit conversion, segment encoding,
-  and raw edge detection. No native Windows integration test has been run.
-- Source-only release; no third-party binaries are supplied.
+- Heading/course normalize to 0–359. Temporary limits: ALT 0–50,000 ft, IAS
+  0–999 kt, V/S ±9,900 ft/min. Simulator readback is authoritative.
+- New field values are shown whenever a valid SDK value has been received,
+  except IAS in Mach mode. V/S display is not yet conditional on active mode.
+- No autopilot pushbuttons, C/O or LED feedback yet.
+- Unknown aircraft are not controlled. 737 detection uses substring matching
+  in Aircraft.Name; same logic as validated ALT alpha.
+- Separate pending values per field absorb rapid rotations; no optimistic
+  display values; the display uses the last received simulator state.
+- Portable tests cover all six encoder inputs, unit round-trips, signed V/S
+  display, wraparound and SDK serialization.
 
 ## Sources and licenses
 

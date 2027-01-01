@@ -18,15 +18,34 @@ namespace {
 using namespace std::chrono_literals;
 using Clock=std::chrono::steady_clock;
 std::atomic<bool> running{false};
-std::atomic<int> selected{-1}, steps{0};
+std::array<std::atomic<int>,pap3::field_count> selected,steps;
+void clear_steps() { for(auto &v:steps) v.store(0); }
+void blank_selected() { for(auto &v:selected) v.store(pap3::unavailable); }
+pap3::Values selected_snapshot() {
+    auto values=pap3::empty_values();
+    for(std::size_t i=0;i<values.size();++i) values[i]=selected[i].load();
+    return values;
+}
+std::string describe(const pap3::Values &values) {
+    std::string result;
+    for(std::size_t i=0;i<values.size();++i) {
+        if(i) result+=" ";
+        result+=std::string(pap3::names[i])+"="+
+             (values[i]==pap3::unavailable?"--":std::to_string(values[i]));
+    }
+    return result;
+}
 std::atomic<std::int64_t> last_update_ms{0};
 std::atomic<unsigned> generation{0};
 std::thread hid_thread;
 af::State sim;
 std::mutex log_mutex;
 std::ofstream log_file;
-int pending=-1;
-Clock::time_point sent_at{};
+pap3::Values pending=pap3::empty_values();
+std::array<Clock::time_point,pap3::field_count> sent_at{};
+std::array<bool,pap3::field_count> first_field{};
+std::string last_vertical_mode;
+int last_mach=-1;
 std::uint64_t callbacks=0, parsed_total=0, aircraft_total=0, alt_total=0;
 std::uint64_t parse_errors=0;
 Clock::time_point last_summary{};
@@ -72,9 +91,9 @@ bool lcd_brightness(hid_device *d,std::uint8_t value) {
     const std::uint8_t report[]={2,15,191,0,0,3,73,1,value,0,0,0,0,0};
     return write_report(d,report,sizeof report);
 }
-bool display(hid_device *d,std::uint8_t &seq,int ft) {
+bool display(hid_device *d,std::uint8_t &seq,const pap3::Values &values) {
     auto next=[&](){return pap3::next_sequence(seq);};
-    if(!write_frame(d,pap3::altitude_frame(next(),ft))) return false;
+    if(!write_frame(d,pap3::panel_frame(next(),values))) return false;
     std::this_thread::sleep_for(10ms);
     for(int i=0;i<2;++i) {
         if(!write_frame(d,pap3::make_frame(next(),0x38))) return false;
@@ -113,10 +132,12 @@ void hid_loop() {
         }
         log("PAP3 connected");
         std::uint8_t seq=1;
-        pap3::Knob knob;
-        int previous=-2;
+        pap3::Encoders knob;
+        auto previous=pap3::empty_values();
+        bool displayed=false;
+        auto self_test=pap3::empty_values(); self_test[pap3::ALT]=12345;
         unsigned gen=generation.load();
-        steps=0;
+        clear_steps();
         bool ok=lcd_brightness(d,255);
         log(ok?"HID brightness OK":"HID brightness FAILED");
         std::this_thread::sleep_for(10ms);
@@ -124,19 +145,20 @@ void hid_loop() {
         std::this_thread::sleep_for(20ms);
         // Deliberately independent from simulator messages, never sent to the MCP in the sim.
         if(ok) {
-            ok=display(d,seq,12345);
+            ok=display(d,seq,self_test);
             log(ok?"LCD self-test 12345: reports accepted":"LCD self-test FAILED");
-            if(ok) previous=12345;
+            if(ok) { previous=self_test; displayed=true; }
         }
         const auto self_test_end=Clock::now()+2s;
         bool first_input=false;
         while(running && ok) {
             const auto current_gen=generation.load();
-            if(current_gen!=gen) { gen=current_gen; knob={}; steps=0; }
+            if(current_gen!=gen) { gen=current_gen; knob={}; clear_steps(); }
             const bool fresh=now_ms()-last_update_ms.load()<1000;
             const bool testing=Clock::now()<self_test_end;
-            const int value=testing?12345:(fresh?selected.load():-1);
-            if(value<0) steps=0;
+            const auto values=testing?self_test:(fresh?selected_snapshot():pap3::empty_values());
+            for(std::size_t f=0;f<pap3::field_count;++f)
+                if(!fresh || values[f]==pap3::unavailable) steps[f]=0;
             // Drain HID input before refreshing LCD; no simulator callback blocks on USB.
             std::uint8_t input[128]{};
             int n=hid_read_timeout(d,input,sizeof input,10);
@@ -146,22 +168,25 @@ void hid_loop() {
                     first_input=true;
                     log("HID first input: report="+std::to_string(input[0])+" bytes="+std::to_string(n));
                 }
-                const int delta=knob.read(input,static_cast<std::size_t>(n));
-                if(delta) {
-                    log("HID ALT detent: "+std::to_string(delta));
-                    if(!testing && value>=0 && generation.load()==gen) steps.fetch_add(delta);
+                const auto deltas=knob.read(input,static_cast<std::size_t>(n));
+                for(std::size_t f=0;f<pap3::field_count;++f) {
+                    const int delta=deltas[f];
+                    if(!delta) continue;
+                    log(std::string("HID ")+pap3::names[f]+" detent: "+std::to_string(delta));
+                    if(!testing && fresh && values[f]!=pap3::unavailable && generation.load()==gen)
+                        steps[f].fetch_add(delta);
                 }
                 n=hid_read_timeout(d,input,sizeof input,0);
                 if(n<0) { log("HID read FAILED: "+hid_error_text(d)); ok=false; break; }
             }
-            if(ok && value!=previous) {
-                ok=display(d,seq,value);
-                if(ok) { previous=value; log("LCD written: "+std::to_string(value)); }
+            if(ok && (!displayed || values!=previous)) {
+                ok=display(d,seq,values);
+                if(ok) { previous=values; displayed=true; log("LCD written: "+describe(values)); }
             }
         }
-        if(ok) { display(d,seq,-1); lcd_brightness(d,0); }
+        if(ok) { display(d,seq,pap3::empty_values()); lcd_brightness(d,0); }
         hid_close(d);
-        steps=0;
+        clear_steps();
         log(running?"PAP3 disconnected (I/O failure)":"PAP3 disconnected (shutdown)");
         if(running) std::this_thread::sleep_for(250ms);
     }
@@ -177,8 +202,9 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.1.0-alpha3 | ALT-only diagnostic");
-        sim={}; selected=-1; pending=-1; steps=0; last_update_ms=0;
+        log("WinCtrl PAP3 0.2.0-alpha1 | ALT HDG IAS VS CRS");
+        sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); last_update_ms=0;
+        first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         callbacks=parsed_total=aircraft_total=alt_total=parse_errors=0;
         first_header_logged=first_aircraft_logged=first_alt_logged=false;
         last_summary=Clock::now();
@@ -206,7 +232,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         if(callbacks==1) log("SDK first UPDATE: count="+std::to_string(input_count)+
                              " bytes="+std::to_string(input_size)+" output_capacity="+std::to_string(output_cap));
         if(now_ms()-last_update_ms.exchange(now_ms())>=1000) {
-            sim={}; pending=-1; steps=0; selected=-1; ++generation;
+            sim={}; pending=pap3::empty_values(); clear_steps(); blank_selected(); ++generation;
         }
         const auto stats=sim.receive(input,input_size,input_count);
         parsed_total+=stats.parsed; aircraft_total+=stats.aircraft_messages; alt_total+=stats.altitude_messages;
@@ -244,30 +270,51 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
             log("SDK summary: callbacks="+std::to_string(callbacks)+" parsed="+std::to_string(parsed_total)+
                 " aircraft_messages="+std::to_string(aircraft_total)+" altitude_messages="+std::to_string(alt_total)+
                 " parse_errors="+std::to_string(parse_errors)+" aircraft='"+sim.aircraft+
-                "' alt_ft="+std::to_string(sim.altitude));
+                "' "+describe(sim.values));
         }
         if(sim.new_aircraft) {
-            ++generation; pending=-1; steps=0;
+            ++generation; pending=pap3::empty_values(); clear_steps();
             log("Aircraft: "+sim.aircraft);
         }
-        const int confirmed=af::is737(sim.aircraft)?sim.altitude:-1;
-        const int prior=selected.exchange(confirmed);
-        if(confirmed<0) { pending=-1; steps=0; return; }
-        if(prior!=confirmed) log("ALT RX: "+std::to_string(confirmed)+" ft");
-        if(pending==confirmed || (pending>=0 && now-sent_at>350ms)) pending=-1;
-        const int delta=steps.exchange(0);
-        if(!delta) return;
-        const int base=pending>=0?pending:confirmed;
-        // Experimental Boeing altitude range/100 ft step.
-        const int target=static_cast<int>(std::clamp<long long>(static_cast<long long>(base)+static_cast<long long>(delta)*100,0,50000));
-        if(target!=base && af::write_altitude(target,output,output_cap,output_size,output_count)) {
-            pending=target; sent_at=now;
-            log("ALT TX: "+std::to_string(target)+" ft");
+        for(std::size_t f=0;f<pap3::field_count;++f) {
+            if(stats.field_messages[f] && !first_field[f]) {
+                first_field[f]=true;
+                log(std::string("SDK first ")+pap3::names[f]+": raw="+
+                    (stats.decoded[f]?std::to_string(stats.raw[f]):"not decoded"));
+            }
+        }
+        if(sim.mach_known && last_mach!=static_cast<int>(sim.mach)) {
+            last_mach=static_cast<int>(sim.mach);
+            log(sim.mach?"Speed mode: MACH (IAS disabled)":"Speed mode: IAS");
+        }
+        if(last_vertical_mode!=sim.vertical_mode) {
+            last_vertical_mode=sim.vertical_mode; log("Vertical mode: "+last_vertical_mode);
+        }
+        auto confirmed=af::is737(sim.aircraft)?sim.values:pap3::empty_values();
+        if(sim.mach) confirmed[pap3::IAS]=pap3::unavailable;
+        for(std::size_t f=0;f<pap3::field_count;++f) {
+            const int prior=selected[f].exchange(confirmed[f]);
+            if(confirmed[f]==pap3::unavailable) {
+                pending[f]=pap3::unavailable; steps[f]=0; continue;
+            }
+            if(prior!=confirmed[f])
+                log(std::string(pap3::names[f])+" RX: "+std::to_string(confirmed[f]));
+            if(pending[f]==confirmed[f] || (pending[f]!=pap3::unavailable && now-sent_at[f]>350ms))
+                pending[f]=pap3::unavailable;
+            const int delta=steps[f].exchange(0);
+            if(!delta) continue;
+            const auto field=static_cast<pap3::Field>(f);
+            const int base=pending[f]!=pap3::unavailable?pending[f]:confirmed[f];
+            const int target=af::target_for(field,base,delta);
+            if(target!=base && af::write_value(field,target,output,output_cap,output_size,output_count)) {
+                pending[f]=target; sent_at[f]=now;
+                log(std::string(pap3::names[f])+" TX: "+std::to_string(target));
+            }
         }
     } catch(...) {
         log("SDK update exception");
         output_size=output_count=0;
-        steps=0; selected=-1; pending=-1;
+        clear_steps(); blank_selected(); pending=pap3::empty_values();
     }
 }
 }

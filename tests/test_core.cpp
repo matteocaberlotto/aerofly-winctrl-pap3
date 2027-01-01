@@ -30,7 +30,7 @@ int main() {
     assert(!af::write_altitude(12000,stream.data(),64,size,count));
     assert(af::write_altitude(12000,stream.data(),stream.size(),size,count) && count==1);
     af::State s; s.receive(stream.data(),size,count);
-    assert(s.altitude==12000 && s.new_altitude);
+    assert(s.values[pap3::ALT]==12000 && s.new_altitude);
     s.receive(stream.data(),size-1,count); assert(!s.new_altitude);
     // Build a wire-format aircraft message independently of SDK string conversion.
     std::array<tm_uint8,512> rx{};
@@ -42,7 +42,7 @@ int main() {
     std::memcpy(rx.data()+sizeof(header),id,sizeof(id));
     auto stats=s.receive(rx.data(),header.MessageSize,1);
     assert(stats.parsed==1 && stats.aircraft_messages==1 && !stats.error);
-    assert(s.aircraft=="b737_800" && s.new_aircraft && s.altitude==-1);
+    assert(s.aircraft=="b737_800" && s.new_aircraft && s.values[pap3::ALT]==pap3::unavailable);
     const tm_chartype wide[]={'b','7','3','7','9','0','0',0};
     header.DataType=tm_msg_data_type::String;
     header.MessageSize=sizeof(header)+sizeof(wide);
@@ -55,10 +55,65 @@ int main() {
     std::memcpy(rx.data(),&unknown,sizeof(unknown));
     std::memcpy(rx.data()+unknown.MessageSize,stream.data(),size);
     stats=s.receive(rx.data(),unknown.MessageSize+size,2);
-    assert(!stats.error && stats.parsed==2 && stats.altitude_decoded && s.altitude==12000);
+    assert(!stats.error && stats.parsed==2 && stats.altitude_decoded && s.values[pap3::ALT]==12000);
     unknown.Magic=0;
     std::memcpy(rx.data(),&unknown,sizeof(unknown));
     stats=s.receive(rx.data(),unknown.MessageSize+size,2);
     assert(stats.error && stats.parsed==0);
+    // Each encoder uses its two known raw HID bits; held reports are not repeated.
+    Encoders enc;
+    r.fill(0); r[0]=1;
+    assert(enc.read(r.data(),r.size())==Values{});
+    constexpr int down[]={23,21,19,38,17,25};
+    constexpr int up[]={24,22,20,39,18,26};
+    for(std::size_t f=0;f<field_count;++f) {
+        for(int direction:{-1,1}) {
+            r.fill(0); r[0]=1;
+            assert(enc.read(r.data(),r.size())==Values{});
+            const int bit=direction<0?down[f]:up[f];
+            r[1+bit/8]=static_cast<std::uint8_t>(1u<<(bit%8));
+            Values expected{}; expected[f]=direction;
+            assert(enc.read(r.data(),r.size())==expected);
+            assert(enc.read(r.data(),r.size())==Values{});
+        }
+    }
+    // A composite packet preserves the tested ALT bits and combines all other LCD cells.
+    Values combined={12000,270,250,-1200,123,345};
+    auto full=panel_frame(2,combined);
+    auto only_alt=altitude_frame(2,12000);
+    for(int row=0;row<7;++row) {
+        assert((full[54-4*row]&7)==(only_alt[54-4*row]&7));
+        assert((full[55-4*row]&192)==(only_alt[55-4*row]&192));
+    }
+    assert(panel_frame(2,empty_values())==altitude_frame(2,blank));
+    auto vs=empty_values(); vs[VS]=1500;
+    auto positive=panel_frame(2,vs);
+    assert((positive[31]&16) && (positive[40]&128) && (positive[44]&128));
+    vs[VS]=-1500;
+    auto negative=panel_frame(2,vs);
+    assert((negative[31]&16) && !(negative[40]&128) && !(negative[44]&128));
+    // SDK selected values round-trip in their own SI units, including negative V/S.
+    std::array<tm_uint8,1024> tx{};
+    size=0; count=0;
+    for(std::size_t f=0;f<field_count;++f) {
+        auto field=static_cast<Field>(f);
+        assert(af::decode(field,af::encode(field,combined[f]))==combined[f]);
+        assert(af::write_value(field,combined[f],tx.data(),tx.size(),size,count));
+    }
+    assert(count==6 && size==6*(sizeof(tm_msg_header)+sizeof(double)));
+    s={}; auto received=s.receive(tx.data(),size,count);
+    assert(!received.error && received.parsed==6 && s.values==combined);
+    assert(af::target_for(HDG,359,1)==0 && af::target_for(CRS_L,0,-1)==359);
+    assert(af::target_for(ALT,12000,1)==12100 && af::target_for(VS,-100,-1)==-200);
+    assert(af::target_for(IAS,250,1)==251 && af::target_for(VS,-100,1)==0);
+    assert(af::decode(HDG,-af::pi/2)==270);
+    assert(af::decode(VS,NAN)==unavailable);
+    // Mach flag is read only; IAS can be blanked in Mach mode.
+    tm_external_message mach(af::mach_id,tm_msg_data_type::Double,tm_msg_flag::Value,
+        tm_msg_access::Read,tm_msg_unit::None);
+    mach.SetValue(1.0); size=0; count=0;
+    mach.AddToByteStream(tx.data(),size,count);
+    s.receive(tx.data(),size,count);
+    assert(s.mach_known && s.mach);
     std::cout << "Protocol and SDK tests OK\n";
 }
