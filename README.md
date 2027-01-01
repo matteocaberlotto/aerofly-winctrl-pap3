@@ -2,7 +2,9 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.9.0-alpha1**: adds the Cessna 172 classic-panel autopilot profile.
+**0.9.0-alpha2**: Cessna 172 AP master and disconnect now use the
+external SDK Event messages after alpha1 hardware testing reported no
+AP engagement/disengagement. Other C172 controls were reported working.
 The 18 earlier profiles are unchanged, including the CRJ-900 alpha2
 experimental course bindings.
 
@@ -47,17 +49,20 @@ the surveyed autopilot has no selected-speed control.
 | APP | APR | Autopilot.Approach | Event |
 | ALT HOLD | ALT | Autopilot.AltitudeHold | Event |
 | V/S | VS | Autopilot.VerticalSpeed | Event |
-| CMD A | AP | Autopilot.Master | Toggle |
+| CMD A | AP | Autopilot.Master | Event |
 | CWS B | REV (back course) | Autopilot.REV | Event |
-| DISENGAGE | AP off if SDK confirms engaged | Autopilot.Master | Toggle (guarded) |
+| DISENGAGE | AP off | Autopilot.Disengage | Event |
 
 Other controls (including SPEED, A/T, FD, CMD B, CWS A, C/O and the
 bank selector) are deliberately unbound. NAV follows the simulator's
 chosen navigation source. LVL CHG indicates altitude arming, not
 speed-based climb. CMD A reflects the SDK's aggregate AP engagement;
 the other mode LEDs use candidate SDK aliases pending a runtime trace.
-The disconnect bar uses a guarded toggle, never engaging AP when its
-state is off or unknown.
+Alpha1 used the native control inventory Toggle qualifier for Master;
+alpha2 instead uses the external SDK Event qualifier. The disconnect
+bar sends the documented explicit disengage Event regardless of the
+reported AP state, rather than a guarded Master toggle. Both require
+runtime verification.
 
 Check ALT/HDG/VS and both OBS knobs in both directions. The three
 autopilot numeric senders were identified; course readback via the

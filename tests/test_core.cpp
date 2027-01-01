@@ -497,7 +497,7 @@ int main() {
     for(const auto &[raw,binding]:c172_keys) {
         const auto cmd=mcp::command({raw,true},s);
         assert(cmd.binding==binding && cmd.value==1);
-        assert(binding->flag==(raw==10?tm_msg_flag::Toggle:tm_msg_flag::Event));
+        assert(binding->flag==tm_msg_flag::Event);
         assert(!mcp::command({raw,false},s).binding);
         size=count=0;
         assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
@@ -510,7 +510,15 @@ int main() {
     for(int ap:{-1,0,1}) {
         s.ap_flags[0]=ap;
         const auto cmd=mcp::command({32,true},s);
-        assert(cmd.binding==(ap==1?&mcp::c172::master:nullptr));
+        assert(cmd.binding==&mcp::disconnect && cmd.value==1);
+        assert(cmd.binding->flag==tm_msg_flag::Event);
+        assert(cmd.binding->id.GetHash()==tm_string_hash("Autopilot.Disengage").GetHash());
+        assert(mcp::command({10,true},s).binding==&mcp::c172::master);
+        size=count=0;
+        assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+        tm_uint32 pos=0;
+        const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+        assert(h.MessageID==cmd.binding->id.GetHash() && h.Flags.IsSet(tm_msg_flag::Event));
         assert(!mcp::command({32,false},s).binding);
     }
     const std::array<tm_string_hash,field_count> c172_rotary_ids{{

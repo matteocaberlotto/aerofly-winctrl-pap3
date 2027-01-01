@@ -145,7 +145,7 @@ inline constexpr Binding cancel_alt{"ALT INTV / altitude alert cancel",tm_string
 inline constexpr Binding pitch_wheel{"V/S / pitch wheel",tm_string_hash("Autopilot.SelectedChange"),Flag::Step};
 }
 namespace c172 {
-inline constexpr Binding master{"CMD A / AP",tm_string_hash("Autopilot.Master"),Flag::Toggle};
+inline constexpr Binding master{"CMD A / AP",tm_string_hash("Autopilot.Master"),Flag::Event};
 inline constexpr Binding arm{"LVL CHG / ALT INTV / ARM",tm_string_hash("Autopilot.ARM"),Flag::Event};
 inline constexpr Binding heading{"HDG SEL / HDG",tm_string_hash("Autopilot.Heading"),Flag::Event};
 inline constexpr Binding nav{"NAV",tm_string_hash("Autopilot.Navigation"),Flag::Event};
@@ -281,7 +281,7 @@ inline Command crj_command(Action a) {
         default: return {};
     }
 }
-inline Command c172_command(Action a,const af::State &s) {
+inline Command c172_command(Action a) {
     if(!a.pressed) return {};
     switch(a.raw) {
         case 3: case 16: return {&c172::arm,1};
@@ -292,9 +292,8 @@ inline Command c172_command(Action a,const af::State &s) {
         case 9: return {&c172::vs,1};
         case 10: return {&c172::master,1};
         case 13: return {&c172::rev,1};
-        // There is no separate native disconnect binding in the inventory.
-        // Never toggle the AP on in response to moving the disconnect bar.
-        case 32: return s.ap_flags[0]==1?Command{&c172::master,1}:Command{};
+        // SDK-wide explicit disconnect event; does not depend on AP readback.
+        case 32: return {&disconnect,1};
         default: return {}; // no FD, selected speed, second AP or autothrottle
     }
 }
@@ -336,7 +335,7 @@ inline Command command(Action a,const af::State &s) {
     if(is_airbus(p)) return airbus_command(a,p);
     if(is_boeing_widebody(p)) return widebody_command(a,s);
     if(p==Profile::Crj900) return crj_command(a);
-    if(p==Profile::C172) return c172_command(a,s);
+    if(p==Profile::C172) return c172_command(a);
     if(a.raw>=0 && a.raw<17 && a.pressed) {
         if(p==Profile::Classic) {
             // The Classic inventory exposes EPR/FMS through the same Thrust/
