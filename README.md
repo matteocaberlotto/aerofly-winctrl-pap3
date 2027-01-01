@@ -2,7 +2,7 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.6.0-alpha1**: adds the 777-300ER, 777F, 787 and 787-9 to the
+**0.6.0-alpha2**: adds the 777-300ER, 777F, 787 and 787-9 to the
 12 previously tested 737 and Airbus profiles. The 777/787 share their own
 MCP commands and relative Step rotaries. The 737 and Airbus paths are
 unchanged.
@@ -34,8 +34,9 @@ The relevant MCP actions below are identical across all four.
 
 - Check ALT, HDG, IAS, V/S rotary directions and SDK display readback.
   The four primary encoders send individual Step messages. Clockwise
-  sends +1 for ALT and SPD, -1 for HDG and V/S, mirroring TMD control
-  metadata; verify actual cockpit direction.
+  sends +1 for ALT and SPD, -1 for HDG. Hardware validation in alpha1
+  found V/S reversed; alpha2 sends +1 for physical V/S UP, -1 for DOWN.
+  Airbus and 737 encoder behavior is unchanged.
 - The simulator controls its own altitude increment and IAS/Mach/FPA
   step sizes. Numeric Mach/FPA are not available in the documented
   per-field SDK messages; Mach blanks the IAS window but the speed
@@ -62,7 +63,7 @@ The relevant MCP actions below are identical across all four.
 | ALT rotary | Autopilot.SelectedAltitude | Step +/-1 |
 | HDG rotary | Autopilot.SelectedHeading | Step inverted |
 | IAS rotary | Autopilot.SelectedSpeed | Step +/-1 |
-| V/S rotary | Autopilot.SelectedVerticalSpeed | Step inverted |
+| V/S rotary | Autopilot.SelectedVerticalSpeed | Step +1 UP / -1 DOWN |
 | N1 | Autopilot.Thrust | Event |
 | SPEED | Autopilot.Speed | Event |
 | VNAV | Autopilot.VerticalNavigation | Toggle |

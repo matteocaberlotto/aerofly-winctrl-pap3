@@ -221,9 +221,9 @@ inline Command widebody_command(Action a,const af::State &s) {
 }
 inline Command relative_step(Profile p,pap3::Field f,int sign) {
     if(!relative_mask(p) || f>pap3::VS || sign==0) return {};
-    // HDG OnRotate sends -1 for Airbus and Boeing widebody. VS OnStep
-    // sends -1 on widebody, whereas Airbus VC controls use +1.
-    const bool reverse=f==pap3::HDG || (f==pap3::VS && is_boeing_widebody(p));
+    // Hardware feedback indicates that both Airbus and Boeing widebody V/S need
+    // positive Step for the PAP3 UP direction. Keep Airbus unchanged.
+    const bool reverse=f==pap3::HDG;
     const double value=(sign>0?1.0:-1.0)*(reverse?-1.0:1.0);
     return {&airbus::rotary[f],value};
 }

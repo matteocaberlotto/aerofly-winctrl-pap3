@@ -372,7 +372,7 @@ int main() {
         for(auto f:{ALT,HDG,IAS,VS}) for(int sign:{-1,1}) {
             auto c=mcp::relative_step(p,f,sign);
             assert(c.binding==&mcp::airbus::rotary[f] && c.binding->flag==tm_msg_flag::Step);
-            assert(c.value==sign*((f==HDG||f==VS)?-1:1));
+            assert(c.value==sign*(f==HDG?-1:1)); // corrected widebody V/S UP polarity
         }
         assert(!mcp::relative_step(p,CRS_L,1).binding);
         s.values={12000,270,240,-1500,45,180};
