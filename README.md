@@ -2,11 +2,11 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.10.0-alpha2**: Baron B58 V/S button now uses the SDK Event qualifier
-validated on C172, after alpha1 testing reported no V/S mode activation
-or rotary response. The native UP/DN rotary is unchanged for now.
-King Air C90 GTX hardware testing reported no issues. All other
-profiles are unchanged; Extra 330 has no AP/MCP to bind.
+**0.10.0-alpha3**: Baron B58 HDG SEL uses the SDK Event qualifier
+validated on C172, after hardware testing reported the virtual button
+moving without mode activation. The alpha2 V/S Event fix was confirmed
+working. King Air C90 GTX and all other profiles are unchanged;
+Extra 330 has no AP/MCP to bind.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -49,7 +49,7 @@ FD, yaw damper and coupling LED feedback is not independently exposed.
 | CRS R rotary | Navigation.SelectedCourse2 (Step inverted) | Navigation.SelectedCourseCopilot (Step inverted) |
 | CMD A | Autopilot.Master (Event) | Same |
 | DISENGAGE | Autopilot.Disengage (Event) | Same |
-| HDG SEL | Autopilot.Heading (Toggle) | Same |
+| HDG SEL | Autopilot.Heading (Event) | Autopilot.Heading (Toggle) |
 | LNAV / VOR LOC | Autopilot.Navigation (Toggle) | Same |
 | APP | Autopilot.Approach (Toggle) | Same |
 | ALT HOLD | Autopilot.AltitudeHold (Toggle) | Same |
@@ -74,10 +74,11 @@ is indicated; the speed rotary remains enabled. N1, CMD B, SPD INTV,
 A/T and the bank selector are left unbound; no fabricated state is
 reported for them.
 
-On B58 alpha2, test entering V/S mode via the PAP3 button first, then
-UP/DN rotary response while the mode is active. The Event qualifier is
-a targeted hypothesis; the native UP/DN Step binding is unchanged.
-King Air was reported working in alpha1; its bindings remain unchanged.
+On B58 alpha2 hardware testing confirmed V/S mode activation and UP/DN
+rotary response after the Event qualifier change. Alpha3 applies the
+same change to HDG SEL only; verify HDG mode activation and its existing
+telemetry-driven LED. King Air was reported working in alpha1; its
+bindings remain unchanged.
 
 Test both OBS encoders and verify independent generic SDK course readback.
 The C90 GTX uses native pilot/copilot Step bindings; as with the CRJ,
