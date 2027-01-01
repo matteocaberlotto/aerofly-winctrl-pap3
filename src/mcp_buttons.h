@@ -141,11 +141,11 @@ inline constexpr Binding cpl{"CWS A / CPL",tm_string_hash("Autopilot.NavigationS
 inline constexpr Binding bc{"CWS B / BC",tm_string_hash("Autopilot.BackCourse"),Flag::Toggle};
 inline constexpr Binding cancel_alt{"ALT INTV / altitude alert cancel",tm_string_hash("Autopilot.CancelAltitudeAlert"),Flag::Event};
 inline constexpr Binding pitch_wheel{"V/S / pitch wheel",tm_string_hash("Autopilot.SelectedChange"),Flag::Step};
-inline constexpr Binding crs_l{"CRS L",tm_string_hash("Navigation.SelectedCoursePilot"),Flag::Step};
-inline constexpr Binding crs_r{"CRS R",tm_string_hash("Navigation.SelectedCourseCopilot"),Flag::Step};
 }
 inline unsigned relative_mask(Profile p) {
-    if(p==Profile::Crj900) return 0x3fu;
+    // CRJ native per-side course steps were not reflected in SDK readback.
+    // Try the same absolute course messages as the other profiles.
+    if(p==Profile::Crj900) return 0x0fu;
     return (is_airbus(p)||is_boeing_widebody(p))?0x0fu:0u;
 }
 struct Action { int raw; bool pressed; };
@@ -267,9 +267,7 @@ inline Command relative_step(Profile p,pap3::Field f,int sign) {
     if(f>=pap3::field_count || !(relative_mask(p)&(1u<<f)) || sign==0) return {};
     if(p==Profile::Crj900) {
         const double value=sign>0?1.0:-1.0;
-        if(f==pap3::VS) return {&crj::pitch_wheel,value};
-        if(f==pap3::CRS_L) return {&crj::crs_l,-value};
-        if(f==pap3::CRS_R) return {&crj::crs_r,-value};
+        if(f==pap3::VS) return {&crj::pitch_wheel,-value}; // validated CRJ-specific polarity
     }
     // Hardware feedback indicates that both Airbus and Boeing widebody V/S need
     // positive Step for the PAP3 UP direction. Keep Airbus unchanged.
@@ -365,14 +363,14 @@ inline LedMask crj_feedback(const af::State &s) {
         return one_of(vert,names)||one_of(armedvert,names);
     };
     // SPEED on the CRJ is a vertical pitch mode, not autothrottle.
-    if(vertical({"SPD","SPEED","IAS","MACH","FLC","FLCH","FLCH SPD","LVL CHG"})) mask|=led(4)|led(6);
+    if(vertical({"SPD","SPEED","IAS","MACH","FLC","FLCH","FLCH SPD","LVL CHG","CLB","DES"})) mask|=led(4)|led(6);
     if(lateral({"HDG","HDG SEL"})) mask|=led(7);
     if(lateral({"NAV","LNAV","FMS","GPS"})) mask|=led(8);
     const bool app=one_of(armedapp,{"APP","APPR","APPROACH","LOC","GS","G/S"}) ||
         vertical({"GS","G/S","GLIDESLOPE"}) || lateral({"APP","APPR","APPROACH"});
     if(!app && lateral({"LOC","VOR","VOR LOC","VOR/LOC"})) mask|=led(9);
     if(app) mask|=led(10);
-    if(vertical({"HOLD","ALT","ALT HOLD","ALT HLD"})) mask|=led(11);
+    if(vertical({"HOLD","ALT","ALT HOLD","ALT HLD","ALT_CRZ"})) mask|=led(11);
     if(vertical({"VS","V/S"})) mask|=led(12);
     if(s.ap_flags[0]==1) mask|=led(13);
     if(lateral({"BC","B/C","BACK COURSE"})) mask|=led(16);

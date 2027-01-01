@@ -425,7 +425,7 @@ int main() {
     // CRJ: native pitch-speed mode, one AP, two course knobs, no A/T.
     s={}; s.aircraft="crj900";
     auto crj=mcp::profile(s.aircraft);
-    assert(crj==mcp::Profile::Crj900 && mcp::relative_mask(crj)==63);
+    assert(crj==mcp::Profile::Crj900 && mcp::relative_mask(crj)==15);
     for(int raw:{0,2,12,15,40}) assert(!mcp::command({raw,true},s).binding);
     for(int raw:{1,3,4,5,6,7,8,9,10,11,13,14,16,32}) {
         const auto c=mcp::command({raw,true},s);
@@ -449,24 +449,41 @@ int main() {
         assert(mcp::command({29,pressed},s).binding==&mcp::crj::fd2);
         assert(mcp::command({27,pressed},s).binding->flag==tm_msg_flag::Event);
     }
-    for(auto f:{ALT,HDG,IAS,VS,CRS_L,CRS_R}) for(int sign:{-1,1}) {
+    for(auto f:{ALT,HDG,IAS,VS}) for(int sign:{-1,1}) {
         const auto c=mcp::relative_step(crj,f,sign);
         assert(c.binding && c.binding->flag==tm_msg_flag::Step);
-        assert(c.value==sign*((f==HDG||f==CRS_L||f==CRS_R)?-1:1));
+        assert(c.value==sign*((f==HDG||f==VS)?-1:1));
         if(f==VS) assert(c.binding==&mcp::crj::pitch_wheel);
-        if(f==CRS_L) assert(c.binding==&mcp::crj::crs_l);
-        if(f==CRS_R) assert(c.binding==&mcp::crj::crs_r);
+    }
+    for(auto f:{CRS_L,CRS_R}) for(int sign:{-1,1}) {
+        assert(!mcp::relative_step(crj,f,sign).binding);
+        const int expected=89+sign;
+        assert(af::target_for(f,89,sign)==expected);
+        assert(af::decode(f,af::encode(f,expected))==expected);
+        size=count=0;
+        assert(af::write_value(f,expected,tx.data(),tx.size(),size,count));
+        tm_uint32 pos=0;
+        const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+        assert(h.MessageID==af::bindings[f].id.GetHash());
     }
     s.values={12000,270,240,-1500,45,180};
     assert(mcp::display_values(s)==s.values);
     s.mach=true; assert(mcp::display_values(s)[IAS]==unavailable);
     assert(mcp::relative_step(crj,IAS,1).binding);
-    s.ap_flags[0]=1; s.ap_flags[1]=1; s.ap_modes[0]="NAV"; s.vertical_mode="SPD";
-    assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(6)|mcp::led(8)|mcp::led(13)));
+    s.ap_flags[0]=1; s.ap_flags[1]=1; s.ap_modes[0]="NAV";
+    for(auto mode:{"SPD","CLB","DES"}) {
+        s.vertical_mode=mode;
+        assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(6)|mcp::led(8)|mcp::led(13)));
+    }
+    s.vertical_mode="ATT";
+    assert(mcp::feedback(s)==(mcp::led(8)|mcp::led(13)));
     s.ap_modes[0]="BC"; s.vertical_mode="VS";
     assert(mcp::feedback(s)==(mcp::led(12)|mcp::led(13)|mcp::led(16)));
-    s.ap_modes[0]="HDG"; s.vertical_mode="HOLD";
-    assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(11)|mcp::led(13)));
+    s.ap_modes[0]="HDG";
+    for(auto mode:{"HOLD","ALT","ALT_CRZ"}) {
+        s.vertical_mode=mode;
+        assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(11)|mcp::led(13)));
+    }
     for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown","crj_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));

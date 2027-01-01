@@ -2,10 +2,10 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.8.0-alpha1**: adds the CRJ-900 (`crj900`) to the 17 previously
-tested Boeing and Airbus profiles. CRJ uses its own single-AP flight
-guidance control panel (FGCP), pitch wheel and independent course selectors.
-All earlier bindings and rotary directions are unchanged.
+**0.8.0-alpha2**: CRJ-900 bench feedback fixes: inverted pitch-wheel
+polarity, SPEED mode LED for the observed CLB mode (also DES), and an
+experimental switch to absolute CRS commands. All 17 earlier Boeing
+and Airbus profiles are unchanged.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -41,9 +41,9 @@ selected numeric values are displayed as received.
 | ALT rotary | Altitude selector | Autopilot.SelectedAltitude | Step |
 | HDG rotary | Heading selector | Autopilot.SelectedHeading | Step inverted |
 | IAS rotary | Speed selector | Autopilot.SelectedSpeed | Step |
-| V/S rotary | Pitch wheel | Autopilot.SelectedChange | Step |
-| CRS L rotary | Pilot course | Navigation.SelectedCoursePilot | Step inverted |
-| CRS R rotary | Copilot course | Navigation.SelectedCourseCopilot | Step inverted |
+| V/S rotary | Pitch wheel | Autopilot.SelectedChange | Step inverted |
+| CRS L rotary | Pilot course (experimental) | Navigation.SelectedCourse1 | Absolute radians |
+| CRS R rotary | Copilot course (experimental) | Navigation.SelectedCourse2 | Absolute radians |
 | SPEED / LVL CHG | SPEED | Autopilot.FlightLevelChange | Toggle |
 | HDG SEL | HDG | Autopilot.Heading | Toggle |
 | LNAV / VOR LOC | NAV | Autopilot.Navigation | Toggle |
@@ -64,9 +64,15 @@ FDs are event-operated on physical switch transitions, so align the
 initial positions in the virtual cockpit. No independent FD or CPL
 LED feedback has been confirmed. SPEED/LVL CHG share a mode indication;
 NAV/VOR LOC lamps distinguish observed navigation modes when possible.
-Numeric Mach and the generic SDK CRS display readback still need testing:
-both CRS encoders use the native pilot/copilot Step messages even when
-their generic SDK readback is absent.
+The alpha1 runtime trace confirmed SPEED toggling between CLB and ATT,
+and the pitch wheel decreasing V/S for physical UP. Alpha2 reverses
+that polarity and recognizes CLB/DES as SPEED and ALT_CRZ as altitude hold.
+Neither native pilot/copilot course Step command changed the generic SDK
+course readbacks (both reached 089 and then stayed there). Alpha2 tests
+absolute writes to the documented SDK course messages instead; independent
+CRS operation is not yet verified. Numeric Mach remains unverified.
+The A/T input was unmapped and SDK throttle feedback stayed disengaged,
+so no A/T lamp or command is added.
 
 ## 747 MCP acceptance test (0.7.0)
 
