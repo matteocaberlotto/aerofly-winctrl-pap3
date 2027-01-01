@@ -2,34 +2,36 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.3.0-preflight**: Boeing 737 family, all six rotary selections and their LCD
-windows (ALT, HDG, IAS, V/S, CRS left/right). ALT, IAS and V/S were validated on hardware; HDG/CRS inputs and feedback
-worked in alpha1 but reported a shifted angle. Alpha2 corrects the conversion.
+**0.3.0-alpha1**: retains the validated six rotary selections and LCDs
+(ALT, HDG, IAS, V/S, CRS left/right). Adds experimental MCP button commands
+and mode-based indicator feedback for the Boeing 737 MAX 9 (`b737_max9`).
+Other 737 variants retain the 0.2.0 rotary/LCD behavior.
 
-## 0.3.0 preflight: collect actual MCP bindings
+## MAX 9 MCP alpha test
 
-No new physical buttons or LEDs are enabled yet. This build retains the validated
-0.2.0 behavior and logs SDK AP mode names and flags when they change. It also
-provides a read-only TMD metadata inventory, for determining the exact messages
-and qualifiers used by the target aircraft.
+The MAX 9 TMD inventory identifies actual simulator control messages and
+qualifiers. The first HID report seeds switches without sending commands.
+Commands are emitted on rising edges, or both edges for the flight directors.
+Switch polarity follows our FlightGear PAP3 profile; verify on hardware.
 
-Use Steam > Manage > Browse local files, then identify the Boeing 737-800 NG
-aircraft directory under `aircraft`. The current aircraft short name appears
-in the plugin log. From WSL, run:
-
-```sh
-python3 scripts/tmd_inventory.py "/mnt/c/PATH/TO/Aerofly FS 4 Flight Simulator/aircraft/ACTUAL_737_FOLDER" -o 737-tmd-inventory.json
-```
-
-The output contains relative filenames, control actions, message identifiers,
-qualifiers, values, and relevant sender/input metadata; no geometry or complete
-commercial aircraft files. Files that are not readable text are reported as skipped.
-
-Install the new diagnostic DLL, load the 737 (in flight for AP engagement tests),
-and operate the virtual MCP: FD L/R, A/T ARM, SPEED, HDG SEL, LNAV, VOR/LOC,
-APP, LVL CHG, VNAV, ALT HOLD, V/S, CMD A/B and disconnect. Only test modes
-that are available in the existing flight conditions. Pause a second between actions.
-Send the generated inventory and `winctrl-pap3.log` after closing the sim.
+- Test on the MAX 9 with the aircraft powered and appropriate AP conditions.
+- Observe each click in the virtual cockpit, then its corresponding indicator
+  on the PAP3. Also operate the virtual MCP directly to test feedback.
+- Test FD L/R in both directions, standard spring-return A/T ARM, and
+  DISENGAGE bar down/up. Only the down edge sends a disconnect event.
+- Test N1, SPEED, VNAV, LVL CHG, HDG SEL, LNAV, VOR LOC, APP, ALT HOLD,
+  V/S, CMD A/B, CWS A/B, C/O, SPD INTV and ALT INTV as flight conditions permit.
+  VNAV/SPD INTV/ALT INTV raw indices are provisional until hardware test.
+- A/T uses the last known simulator A/T mode to choose a signed step, ignoring
+  spring-back. Unknown A/T state is logged and does not send a command.
+- Mode LEDs are derived from SDK mode strings, not physical button presses.
+  Only HDG, VS, SPD and ARM were observed in the initial simulator log; other
+  string aliases are provisional. Individual CMD A/B, CWS A/B and FD LEDs
+  remain deliberately off because their independent simulator states are unknown.
+- The V/S window remains as in 0.2.0. C/O can request Mach but numeric Mach
+  selection/display is not yet implemented. Bank angle remains unbound.
+- Return the log and note any hardware/virtual cockpit disagreement. New log
+  records include HID raw button, emitted command, SDK mode changes and LED mask.
 
 ## Build (WSL / Ubuntu)
 
@@ -60,7 +62,7 @@ Output: `build/native/Release/winctrl-pap3.dll`.
 2. Replace the DLL in the actual Windows Documents folder:
    `Documents/Aerofly FS 4/external_dll/` (create the subfolder if needed).
    Do not copy it to the Steam aircraft installation directory.
-3. Disable native Aerofly joystick bindings for the six rotary encoders to prevent duplicate inputs.
+3. Disable native Aerofly joystick bindings for the PAP3 inputs to prevent duplicate commands.
 4. Plug in PAP3 and start Aerofly FS 4. Load a Boeing 737 with its MCP powered.
 5. The log is written beside the DLL as `winctrl-pap3.log`.
 6. To uninstall, close the simulator and remove the DLL.
@@ -77,7 +79,7 @@ Manual copy from WSL:
 explorer.exe "$(wslpath -w "$PWD/build/win")"
 ```
 
-## Acceptance test (737-800 NG)
+## LCD regression test (737 family)
 
 1. Verify ALT is still bidirectional, 100 ft each direction.
 2. For each of HDG, IAS, V/S and CRS L/R, rotate the virtual knob first, then the
@@ -113,13 +115,46 @@ is logged for future visibility logic.
   0–999 kt, V/S ±9,900 ft/min. Simulator readback is authoritative.
 - New field values are shown whenever a valid SDK value has been received,
   except IAS in Mach mode. V/S display is not yet conditional on active mode.
-- No autopilot pushbuttons, C/O or LED feedback yet.
+- MAX 9 button bindings and partial mode-LED feedback are experimental (see below).
 - Unknown aircraft are not controlled. 737 detection uses substring matching
   in Aircraft.Name; same logic as validated ALT alpha.
 - Separate pending values per field absorb rapid rotations; no optimistic
   display values; the display uses the last received simulator state.
 - Portable tests cover all six encoder inputs, unit round-trips, signed V/S
   display, wraparound and SDK serialization.
+
+## MAX 9 MCP bindings
+
+All outgoing button messages use Double / ReadWrite / None (unit).
+Qualifiers match the aircraft inventory. Values are 1 for momentary commands
+and +/-1 for switch steps. Raw indices are zero-based.
+
+| Control | Raw HID | SDK message | Qualifier |
+|---|---:|---|---|
+| N1 | 0 | Autopilot.Thrust | Toggle |
+| SPEED | 1 | Autopilot.Speed | Toggle |
+| VNAV | 2 | Autopilot.VerticalNavigation | Toggle |
+| LVL CHG | 3 | Autopilot.FlightLevelChange | Toggle |
+| HDG SEL | 4 | Autopilot.Heading | Toggle |
+| LNAV | 5 | Autopilot.ManagedHeading | Toggle |
+| VOR LOC | 6 | Autopilot.Localizer | Toggle |
+| APP | 7 | Autopilot.Approach | Toggle |
+| ALT HOLD | 8 | Autopilot.AltitudeHold | Toggle |
+| V/S | 9 | Autopilot.VerticalSpeed | Toggle |
+| CMD A | 10 | Autopilot.Master0 | Toggle |
+| CWS A | 11 | Autopilot.ControlWheelSteering0 | Toggle |
+| CMD B | 12 | Autopilot.Master1 | Toggle |
+| CWS B | 13 | Autopilot.ControlWheelSteering1 | Toggle |
+| C/O | 14 | Autopilot.UseMachNumber | Toggle |
+| SPD INTV | 15 | Autopilot.SpeedIntervention | Toggle |
+| ALT INTV | 16 | Autopilot.AltitudeIntervention | Event |
+| FD L/R | 27/29 | Autopilot.FlightDirector0/1 | Step |
+| DISENGAGE | 32 | Autopilot.Disengage | Event |
+| A/T ARM | 40 | Autopilot.ThrottleArm | Step |
+
+The inventory utility from preflight is retained:
+`python3 scripts/tmd_inventory.py "/path/to/aircraft/b737_max9" -o inventory.json`.
+It produces identifiers and metadata only, not complete aircraft files.
 
 ## Sources and licenses
 

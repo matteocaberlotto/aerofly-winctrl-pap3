@@ -5,6 +5,8 @@
 #include <hidapi.h>
 #include "pap3_protocol.h"
 #include "aerofly_messages.h"
+#include "mcp_buttons.h"
+#include <deque>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -38,6 +40,17 @@ std::string describe(const pap3::Values &values) {
 std::atomic<std::int64_t> last_update_ms{0};
 std::atomic<unsigned> generation{0};
 std::thread hid_thread;
+std::atomic<mcp::LedMask> led_mask{0};
+std::atomic<bool> mcp_enabled{false};
+std::mutex action_mutex;
+std::deque<mcp::Action> actions;
+void clear_actions() {
+    std::lock_guard<std::mutex> guard(action_mutex);
+    actions.clear();
+}
+void reset_mcp() {
+    mcp_enabled=false; led_mask=0; clear_actions();
+}
 af::State sim;
 std::mutex log_mutex;
 std::ofstream log_file;
@@ -90,9 +103,18 @@ bool write_report(hid_device *d,const std::uint8_t *b,std::size_t n) {
 bool write_frame(hid_device *d,const pap3::Frame &b) {
     return write_report(d,b.data(),b.size());
 }
-bool lcd_brightness(hid_device *d,std::uint8_t value) {
-    const std::uint8_t report[]={2,15,191,0,0,3,73,1,value,0,0,0,0,0};
-    return write_report(d,report,sizeof report);
+bool light(hid_device *d,unsigned channel,std::uint8_t value) {
+    const auto report=mcp::led_report(channel,value);
+    return write_report(d,report.data(),report.size());
+}
+bool lcd_brightness(hid_device *d,std::uint8_t value) { return light(d,1,value); }
+bool refresh_leds(hid_device *d,mcp::LedMask mask,mcp::LedMask &prev,bool force=false) {
+    for(unsigned i=mcp::first_led;i<=mcp::last_led;++i) {
+        const auto bit=mcp::led(i);
+        if((force || ((mask^prev)&bit)) && !light(d,i,(mask&bit)?1:0)) return false;
+    }
+    prev=mask;
+    return true;
 }
 bool display(hid_device *d,std::uint8_t &seq,const pap3::Values &values) {
     auto next=[&](){return pap3::next_sequence(seq);};
@@ -136,11 +158,13 @@ void hid_loop() {
         log("PAP3 connected");
         std::uint8_t seq=1;
         pap3::Encoders knob;
+        mcp::Buttons button;
+        mcp::LedMask prev_leds=0;
         auto previous=pap3::empty_values();
         bool displayed=false;
         auto self_test=pap3::empty_values(); self_test[pap3::ALT]=12345;
         unsigned gen=generation.load();
-        clear_steps();
+        clear_steps(); clear_actions();
         bool ok=lcd_brightness(d,255);
         log(ok?"HID brightness OK":"HID brightness FAILED");
         std::this_thread::sleep_for(10ms);
@@ -152,11 +176,16 @@ void hid_loop() {
             log(ok?"LCD self-test 12345: reports accepted":"LCD self-test FAILED");
             if(ok) { previous=self_test; displayed=true; }
         }
+        if(ok) {
+            // LED I/O is independent of the validated LCD path.
+            if(!light(d,2,255) || !refresh_leds(d,0,prev_leds,true))
+                log("LED initialization failed; continuing with LCD");
+        }
         const auto self_test_end=Clock::now()+2s;
         bool first_input=false;
         while(running && ok) {
             const auto current_gen=generation.load();
-            if(current_gen!=gen) { gen=current_gen; knob={}; clear_steps(); }
+            if(current_gen!=gen) { gen=current_gen; knob={}; button={}; clear_steps(); }
             const bool fresh=now_ms()-last_update_ms.load()<1000;
             const bool testing=Clock::now()<self_test_end;
             const auto values=testing?self_test:(fresh?selected_snapshot():pap3::empty_values());
@@ -170,6 +199,14 @@ void hid_loop() {
                 if(!first_input) {
                     first_input=true;
                     log("HID first input: report="+std::to_string(input[0])+" bytes="+std::to_string(n));
+                }
+                for(auto event:button.read(input,static_cast<std::size_t>(n))) {
+                    log("HID button raw="+std::to_string(event.raw)+(event.pressed?" ON":" OFF"));
+                    if(!testing && fresh && mcp_enabled.load()) {
+                        std::lock_guard<std::mutex> guard(action_mutex);
+                        if(generation.load()==gen && mcp_enabled.load() && actions.size()<64)
+                            actions.push_back(event);
+                    }
                 }
                 const auto deltas=knob.read(input,static_cast<std::size_t>(n));
                 for(std::size_t f=0;f<pap3::field_count;++f) {
@@ -186,10 +223,15 @@ void hid_loop() {
                 ok=display(d,seq,values);
                 if(ok) { previous=values; displayed=true; log("LCD written: "+describe(values)); }
             }
+            const auto target_leds=(!testing && fresh && mcp_enabled.load())?led_mask.load():0u;
+            if(ok && target_leds!=prev_leds) {
+                if(refresh_leds(d,target_leds,prev_leds)) log("LED mask: "+std::to_string(target_leds));
+                else { log("LED update failed"); prev_leds=target_leds; }
+            }
         }
-        if(ok) { display(d,seq,pap3::empty_values()); lcd_brightness(d,0); }
+        if(ok) { refresh_leds(d,0,prev_leds,true); light(d,2,0); display(d,seq,pap3::empty_values()); lcd_brightness(d,0); }
         hid_close(d);
-        clear_steps();
+        clear_steps(); clear_actions();
         log(running?"PAP3 disconnected (I/O failure)":"PAP3 disconnected (shutdown)");
         if(running) std::this_thread::sleep_for(250ms);
     }
@@ -205,8 +247,8 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.3.0-preflight | ALT HDG IAS VS CRS + autopilot telemetry");
-        sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); last_update_ms=0;
+        log("WinCtrl PAP3 0.3.0-alpha1 | MAX 9 MCP buttons + mode feedback");
+        sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); reset_mcp(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
         callbacks=parsed_total=aircraft_total=alt_total=parse_errors=0;
@@ -236,7 +278,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         if(callbacks==1) log("SDK first UPDATE: count="+std::to_string(input_count)+
                              " bytes="+std::to_string(input_size)+" output_capacity="+std::to_string(output_cap));
         if(now_ms()-last_update_ms.exchange(now_ms())>=1000) {
-            sim={}; pending=pap3::empty_values(); clear_steps(); blank_selected(); ++generation;
+            sim={}; pending=pap3::empty_values(); clear_steps(); blank_selected(); reset_mcp(); ++generation;
         }
         const auto stats=sim.receive(input,input_size,input_count);
         parsed_total+=stats.parsed; aircraft_total+=stats.aircraft_messages; alt_total+=stats.altitude_messages;
@@ -277,7 +319,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
                 "' "+describe(sim.values));
         }
         if(sim.new_aircraft) {
-            ++generation; pending=pap3::empty_values(); clear_steps();
+            reset_mcp(); ++generation; pending=pap3::empty_values(); clear_steps();
             log("Aircraft: "+sim.aircraft);
             last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
         }
@@ -309,6 +351,27 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
                 }
             }
         }
+        // Only the surveyed MAX 9 gets button commands; preserve the 737-family LCD path.
+        const bool active=mcp::is_supported(sim.aircraft);
+        led_mask=mcp::feedback(sim);
+        mcp_enabled=active;
+        if(active) {
+            std::lock_guard<std::mutex> guard(action_mutex);
+            // Bound input per callback; preserve the order of queued press edges.
+            // A/T toggles use the current simulator mode, one per callback.
+            bool at_sent=false;
+            for(int i=0;i<16 && !actions.empty();++i) {
+                const auto event=actions.front();
+                if(event.raw==40 && at_sent) break;
+                const auto cmd=mcp::command(event,sim);
+                if(cmd.binding && !mcp::write_command(cmd,output,output_cap,output_size,output_count)) break;
+                actions.pop_front();
+                if(event.raw==40) at_sent=true;
+                if(cmd.binding) log(std::string("MCP TX ")+cmd.binding->label+" raw="+
+                    std::to_string(event.raw)+" value="+std::to_string(cmd.value));
+                else log("MCP unmapped or state unknown: raw="+std::to_string(event.raw));
+            }
+        }
         auto confirmed=af::is737(sim.aircraft)?sim.values:pap3::empty_values();
         if(sim.mach) confirmed[pap3::IAS]=pap3::unavailable;
         for(std::size_t f=0;f<pap3::field_count;++f) {
@@ -333,7 +396,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
     } catch(...) {
         log("SDK update exception");
         output_size=output_count=0;
-        clear_steps(); blank_selected(); pending=pap3::empty_values();
+        clear_steps(); blank_selected(); reset_mcp(); pending=pap3::empty_values();
     }
 }
 }

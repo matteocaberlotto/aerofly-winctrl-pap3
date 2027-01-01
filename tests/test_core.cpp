@@ -1,5 +1,6 @@
 #include "pap3_protocol.h"
 #include "aerofly_messages.h"
+#include "mcp_buttons.h"
 #include <cassert>
 #include <iostream>
 int main() {
@@ -141,5 +142,64 @@ int main() {
     s.receive(tx.data(),size,count);
     assert(s.ap_mode_seen[0] && s.ap_modes[0]=="TEST_HDG" && !s.ap_mode_seen[1]);
     assert(s.ap_flags[0]==1 && s.ap_flags[1]==-1);
-    std::cout << "Protocol and SDK tests OK\n";
+    // Button decoder: first report only seeds, hold/release cannot repeat a push.
+    mcp::Buttons buttons;
+    r.fill(0); r[0]=1; r[4]=8;
+    assert(buttons.read(r.data(),r.size()).empty());
+    auto setbit=[&](int bit,bool on) {
+        auto &byte=r[1+bit/8];
+        if(on) byte|=1u<<(bit%8); else byte&=~(1u<<(bit%8));
+        return buttons.read(r.data(),r.size());
+    };
+    for(int bit=0;bit<=16;++bit) {
+        auto events=setbit(bit,true);
+        assert(events.size()==1 && events[0].raw==bit && events[0].pressed);
+        assert(buttons.read(r.data(),r.size()).empty());
+        assert(setbit(bit,false).empty());
+    }
+    assert(setbit(23,true).empty()); assert(setbit(23,false).empty());
+    auto ev=setbit(27,false);
+    assert(ev.size()==1 && !ev[0].pressed);
+    assert(setbit(27,true).size()==1);
+    assert(setbit(32,true).size()==1); assert(setbit(32,false).empty());
+    assert(setbit(40,true).size()==1); assert(setbit(40,false).empty());
+    assert(setbit(41,true).empty());
+    s={}; s.aircraft="b737_max9";
+    for(int raw=0;raw<17;++raw) {
+        auto c=mcp::command({raw,true},s);
+        assert(c.binding==&mcp::momentary[raw] && c.value==1.0);
+        size=count=0;
+        assert(!mcp::write_command(c,tx.data(),1,size,count) && size==0 && count==0);
+        assert(mcp::write_command(c,tx.data(),tx.size(),size,count) && count==1);
+        tm_uint32 pos=0;
+        const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+        assert(h.MessageID==c.binding->id.GetHash() && h.DataType==tm_msg_data_type::Double);
+        double value{}; std::memcpy(&value,tx.data()+pos,sizeof value);
+        assert(value==1.0);
+        assert(!mcp::command({raw,false},s).binding);
+    }
+    assert(mcp::command({16,true},s).binding->flag==tm_msg_flag::Event);
+    assert(mcp::command({27,true},s).value==1);
+    auto fdOff=mcp::command({27,false},s);
+    assert(fdOff.binding==&mcp::fd_l && fdOff.value==-1);
+    assert(mcp::command({29,true},s).binding==&mcp::fd_r);
+    assert(mcp::command({32,true},s).binding==&mcp::disconnect);
+    assert(!mcp::command({31,true},s).binding);
+    assert(!mcp::command({40,true},s).binding); // no observed A/T state
+    s.ap_mode_seen[4]=true; s.ap_modes[4]="";
+    assert(mcp::command({40,true},s).value==1);
+    s.ap_modes[0]="HDG"; s.ap_modes[4]="SPD"; s.vertical_mode="VS";
+    s.ap_flags[1]=1;
+    assert(mcp::command({40,true},s).value==-1);
+    assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(7)|mcp::led(12)|mcp::led(17)));
+    s.ap_modes[4]="ARM"; s.ap_flags[1]=0;
+    assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(12)|mcp::led(17)));
+    s.ap_flags[0]=1; // generic AP engaged does NOT identify CMD A/B
+    assert(!(mcp::feedback(s)&(mcp::led(13)|mcp::led(15))));
+    auto light=mcp::led_report(7,255);
+    assert(light[0]==2 && light[6]==73 && light[7]==7 && light[8]==1);
+    assert(mcp::led_report(2,255)[8]==255);
+    s.aircraft="b737";
+    assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
+    std::cout << "Protocol, SDK and MCP button/LED tests OK\n";
 }
