@@ -2,11 +2,10 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.9.0-alpha2**: Cessna 172 AP master and disconnect now use the
-external SDK Event messages after alpha1 hardware testing reported no
-AP engagement/disengagement. Other C172 controls were reported working.
-The 18 earlier profiles are unchanged, including the CRJ-900 alpha2
-experimental course bindings.
+**0.10.0-alpha1**: adds the Beechcraft Baron B58 and King Air C90 GTX.
+The Extra 330 was surveyed but has no autopilot/MCP to bind.
+All 19 previous profiles are unchanged, including the verified C172
+AP master/disconnect and the deferred CRJ-900 profile.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -28,7 +27,62 @@ experimental course bindings.
 | 787-9 | `b787_9` | Tested |
 | 747 | `b747` | Tested |
 | CRJ-900 | `crj900` | Alpha (testing deferred) |
-| Cessna 172 | `c172` | Alpha |
+| Cessna 172 | `c172` | Tested |
+| Baron B58 | `b58` | Alpha |
+| King Air C90 GTX | `c90gtx` | Alpha |
+| Extra 330 | `extra330` | Not applicable (no AP/MCP) |
+
+## Baron B58 / King Air C90 GTX acceptance test (0.10.0)
+
+Both have a single AP and no autothrottle. Both use the external SDK
+Master and Disengage Event bindings validated on the C172. Individual
+FD, yaw damper and coupling LED feedback is not independently exposed.
+
+| PAP3 | Baron B58 | King Air C90 GTX |
+|---|---|---|
+| ALT rotary | Autopilot.SelectedAltitude (Step +/−) | Same |
+| HDG rotary | Autopilot.SelectedHeading (Step inverted) | Same |
+| IAS rotary | Disabled (blank window) | Autopilot.SelectedSpeed (Step +/−) |
+| V/S rotary | Autopilot.Vertical (Step +/−) | Autopilot.SelectedChange (Step inverted, based on CRJ wheel) |
+| CRS L rotary | Navigation.SelectedCourse1 (Step inverted) | Navigation.SelectedCoursePilot (Step inverted) |
+| CRS R rotary | Navigation.SelectedCourse2 (Step inverted) | Navigation.SelectedCourseCopilot (Step inverted) |
+| CMD A | Autopilot.Master (Event) | Same |
+| DISENGAGE | Autopilot.Disengage (Event) | Same |
+| HDG SEL | Autopilot.Heading (Toggle) | Same |
+| LNAV / VOR LOC | Autopilot.Navigation (Toggle) | Same |
+| APP | Autopilot.Approach (Toggle) | Same |
+| ALT HOLD | Autopilot.AltitudeHold (Toggle) | Same |
+| V/S | Autopilot.VerticalSpeed (Toggle) | Same |
+| LVL CHG | Autopilot.ARM (Toggle) | Autopilot.FlightLevelChange (Toggle) |
+| SPEED | Unbound | Autopilot.FlightLevelChange (Toggle) |
+| VNAV | Unbound | Autopilot.VerticalNavigation (Toggle) |
+| CWS A | Autopilot.YawDamper (Toggle) | Autopilot.NavigationSourceTransfer (Toggle) |
+| CWS B | Autopilot.REV (Toggle) | Autopilot.YawDamper (Toggle) |
+| ALT INTV | Autopilot.ARM (Toggle) | Autopilot.AltitudeArm (Toggle) |
+| C/O | Unbound | Autopilot.UseMachNumber (Toggle) |
+| FD L | Autopilot.FlightDirector (Toggle) | Autopilot.FlightDirector0 (Event) |
+| FD R | Unbound | Autopilot.FlightDirector1 (Event) |
+
+The two FD styles are operated on physical switch transitions, so
+align initial switch positions with the virtual cockpit. NAV follows the
+selected navigation source. The B58 shares the C172 display/LED policy:
+LVL CHG indicates altitude arming, not speed-based climb. On the C90 GTX,
+SPEED and LVL CHG indicate FLC pitch mode with candidate mode aliases;
+VNAV is distinct. The Mach numeric window is unavailable when Mach mode
+is indicated; the speed rotary remains enabled. N1, CMD B, SPD INTV,
+A/T and the bank selector are left unbound; no fabricated state is
+reported for them.
+
+Test both OBS encoders and verify independent generic SDK course readback.
+The C90 GTX uses native pilot/copilot Step bindings; as with the CRJ,
+these may not be reflected in the generic course telemetry. Confirm the
+V/S wheel polarity on both aircraft and record any unexpected modes
+from the simulator log rather than latching LEDs locally.
+
+The Extra 330 has actual flight instrumentation but no selected AP
+targets or AP mode controls in the supplied inventory. It deliberately
+remains unsupported: all MCP numeric windows/mode LEDs clear and no
+commands are sent when it is loaded.
 
 ## Cessna 172 classic-panel acceptance test (0.9.0)
 
@@ -61,8 +115,8 @@ the other mode LEDs use candidate SDK aliases pending a runtime trace.
 Alpha1 used the native control inventory Toggle qualifier for Master;
 alpha2 instead uses the external SDK Event qualifier. The disconnect
 bar sends the documented explicit disengage Event regardless of the
-reported AP state, rather than a guarded Master toggle. Both require
-runtime verification.
+reported AP state, rather than a guarded Master toggle. Runtime
+testing confirmed the alpha2 correction.
 
 Check ALT/HDG/VS and both OBS knobs in both directions. The three
 autopilot numeric senders were identified; course readback via the

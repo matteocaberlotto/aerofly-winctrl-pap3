@@ -560,7 +560,96 @@ int main() {
     assert(mcp::feedback(s)==(mcp::led(16)|mcp::led(11)|mcp::led(13)));
     s.ap_flags[0]=0;
     assert(!(mcp::feedback(s)&mcp::led(13)));
-    for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown","crj_unknown","c172_unknown",""}) {
+    // Two new GA aircraft. Verify the whole allowed button set, all
+    // serialized rotary identifiers/polarities, and aircraft-local LEDs.
+    for(const auto model:{mcp::Profile::B58,mcp::Profile::C90Gtx}) {
+        const bool king=model==mcp::Profile::C90Gtx;
+        s={}; s.aircraft=king?"c90gtx":"b58";
+        assert(mcp::profile(s.aircraft)==model && mcp::is_supported(s.aircraft));
+        assert(mcp::relative_mask(model)==(king?63u:59u));
+        for(int raw=0;raw<48;++raw) {
+            const mcp::Binding *expected=nullptr;
+            switch(raw) {
+                case 1: expected=king?&mcp::c90::flc:nullptr; break;
+                case 2: expected=king?&mcp::momentary[2]:nullptr; break;
+                case 3: expected=king?&mcp::c90::flc:&mcp::b58::arm; break;
+                case 4: case 7: case 8: case 9: expected=&mcp::momentary[raw]; break;
+                case 5: case 6: expected=king?&mcp::c90::nav:&mcp::b58::nav; break;
+                case 10: expected=&mcp::c172::master; break;
+                case 11: expected=king?&mcp::c90::cpl:&mcp::b58::yd; break;
+                case 13: expected=king?&mcp::c90::yd:&mcp::b58::rev; break;
+                case 14: expected=king?&mcp::momentary[14]:nullptr; break;
+                case 16: expected=king?&mcp::c90::arm:&mcp::b58::arm; break;
+                case 27: expected=king?&mcp::crj::fd1:&mcp::b58::fd; break;
+                case 29: expected=king?&mcp::crj::fd2:nullptr; break;
+                case 32: expected=&mcp::disconnect; break;
+            }
+            const auto cmd=mcp::command({raw,true},s);
+            assert(cmd.binding==expected);
+            const auto release=mcp::command({raw,false},s);
+            assert(release.binding==((raw==27 || (king && raw==29))?expected:nullptr));
+            if(!expected) continue;
+            assert(cmd.value==1);
+            assert(expected->flag==((raw==10 || raw==32 || (king && (raw==27 || raw==29)))?
+                tm_msg_flag::Event:tm_msg_flag::Toggle));
+            size=count=0;
+            assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            assert(h.MessageID==expected->id.GetHash() && h.Flags.IsSet(expected->flag));
+        }
+        const std::array<tm_string_hash,field_count> king_rotary_ids{{
+            tm_string_hash("Autopilot.SelectedAltitude"),tm_string_hash("Autopilot.SelectedHeading"),
+            tm_string_hash("Autopilot.SelectedSpeed"),tm_string_hash("Autopilot.SelectedChange"),
+            tm_string_hash("Navigation.SelectedCoursePilot"),tm_string_hash("Navigation.SelectedCourseCopilot")
+        }};
+        for(auto f:{ALT,HDG,IAS,VS,CRS_L,CRS_R}) {
+            assert(!mcp::relative_step(model,f,0).binding);
+            for(int sign:{-1,1}) {
+                const auto cmd=mcp::relative_step(model,f,sign);
+                if(!king && f==IAS) { assert(!cmd.binding); continue; }
+                assert(cmd.binding && cmd.binding->flag==tm_msg_flag::Step);
+                const auto expected=(king?king_rotary_ids:c172_rotary_ids)[f].GetHash();
+                assert(cmd.binding->id.GetHash()==expected);
+                assert(cmd.value==sign*((f==HDG || f==CRS_L || f==CRS_R || (king && f==VS))?-1:1));
+                size=count=0;
+                assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+                tm_uint32 pos=0;
+                const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+                assert(h.MessageID==expected && h.Flags.IsSet(tm_msg_flag::Step));
+            }
+        }
+        s.values={8000,270,150,-500,42,123};
+        auto expected=s.values; if(!king) expected[IAS]=unavailable;
+        assert(mcp::display_values(s)==expected);
+        s.mach=true; assert(mcp::display_values(s)[IAS]==unavailable);
+        s.ap_flags={{1,1,1}};
+        assert(mcp::feedback(s)==mcp::led(13)); // no A/T/managed speed lamp
+        s.ap_modes[0]="HDG"; s.vertical_mode="VS";
+        assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(12)|mcp::led(13)));
+        s.ap_modes[2]="ALT_CAPT";
+        assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(12)|mcp::led(13)|(king?0:mcp::led(6))));
+        s.ap_modes[2]=""; s.ap_modes[0]="NAV"; s.vertical_mode="ALT";
+        assert(mcp::feedback(s)==(mcp::led(8)|mcp::led(11)|mcp::led(13)));
+        s.ap_modes[0]="LOC"; s.ap_modes[3]="APR";
+        assert(mcp::feedback(s)==(mcp::led(10)|mcp::led(11)|mcp::led(13)));
+        s.ap_modes={}; s.vertical_mode="FLC";
+        assert(mcp::feedback(s)==(mcp::led(13)|(king?(mcp::led(4)|mcp::led(6)):0)));
+        s.vertical_mode="VNAV";
+        assert(mcp::feedback(s)==(mcp::led(13)|(king?mcp::led(5):0)));
+        s.vertical_mode=""; s.ap_modes[0]="REV";
+        assert(mcp::feedback(s)==(mcp::led(13)|(king?0:mcp::led(16))));
+    }
+    // The surveyed Extra 330 has no MCP/autopilot. Never expose stale
+    // numeric targets or commands from a previously selected aircraft.
+    s.aircraft="extra330";
+    assert(mcp::profile(s.aircraft)==mcp::Profile::Unsupported);
+    assert(mcp::display_values(s)==empty_values() && mcp::feedback(s)==0);
+    for(int raw=0;raw<48;++raw) for(bool pressed:{false,true})
+        assert(!mcp::command({raw,pressed},s).binding);
+    for(auto f:{ALT,HDG,IAS,VS,CRS_L,CRS_R})
+        assert(!mcp::relative_step(mcp::profile(s.aircraft),f,1).binding);
+    for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown","crj_unknown","c172_unknown","b58_unknown","c90gtx_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));
         assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
