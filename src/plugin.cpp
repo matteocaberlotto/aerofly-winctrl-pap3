@@ -247,7 +247,7 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.3.1 | MAX 9 MCP buttons + mode feedback");
+        log("WinCtrl PAP3 0.4.0-alpha1 | MAX 9 + 737 Classic MCP profiles");
         sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); reset_mcp(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
@@ -321,6 +321,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         if(sim.new_aircraft) {
             reset_mcp(); ++generation; pending=pap3::empty_values(); clear_steps();
             log("Aircraft: "+sim.aircraft);
+            log(std::string("MCP profile: ")+mcp::profile_name(mcp::profile(sim.aircraft)));
             last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
         }
         for(std::size_t f=0;f<pap3::field_count;++f) {
@@ -351,7 +352,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
                 }
             }
         }
-        // Only the surveyed MAX 9 gets button commands; preserve the 737-family LCD path.
+        // Only explicitly surveyed profiles get button commands; preserve 737-family LCDs.
         const bool active=mcp::is_supported(sim.aircraft);
         led_mask=mcp::feedback(sim);
         mcp_enabled=active;

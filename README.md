@@ -2,12 +2,34 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.3.1**: retains the validated six rotary selections and LCDs
-(ALT, HDG, IAS, V/S, CRS left/right). Adds experimental MCP button commands
-and mode-based indicator feedback for the Boeing 737 MAX 9 (`b737_max9`).
-Other 737 variants retain the 0.2.0 rotary/LCD behavior.
+**0.4.0-alpha1**: retains the validated 737 MAX 9 (`b737_max9`) profile,
+including the 0.3.1 ALT HLD fix. Adds the Boeing 737 Classic (`b737`) MCP
+profile based on its separate TMD inventory. All other 737 variants retain
+the previous six-rotary/LCD behavior until their profiles are surveyed.
 
-0.3.1 recognizes the MAX 9 active vertical mode `HOLD` for the ALT HLD LED.
+| Aircraft | SDK aircraft ID | Encoders/LCD | MCP controls |
+|---|---|---|---|
+| 737 MAX 9 | `b737_max9` | Validated | Validated (partial mode LEDs) |
+| 737 Classic | `b737` | Shared implementation | Experimental |
+| Other 737 variants | Not yet surveyed | Shared implementation | Disabled |
+
+## 737 Classic alpha test
+
+The common bindings and LED mode mappings are reused, with these differences:
+
+- N1 maps to the Classic EPR button; VNAV maps to its FMS button.
+- CMD A/B send `Autopilot.Master0/1` with Step +1 instead of Toggle.
+  Test engagement on each channel; use DISENGAGE to release the AP.
+- DISENGAGE uses the SDK event confirmed by the Classic input-event inventory.
+- Separate CWS A/B, SPD INTV and ALT INTV commands are not exposed in the
+  Classic inventory, so those physical buttons are intentionally unbound.
+- Mode feedback is read from the simulator; CMD A remains an aggregate AP
+  indicator (not independent channel feedback). Classic mode aliases and
+  FD/A/T switch behavior still need real simulator testing.
+- Send the log after checking six displays/knobs, MCP clicks, lamps and
+  switching back to the MAX 9. The log shows `MCP profile: 737 Classic`
+  or `MCP profile: 737 MAX 9` on aircraft change.
+- Mach numeric selection and bank angle remain deferred on both profiles.
 
 ## MAX 9 MCP alpha test
 
@@ -119,9 +141,9 @@ is logged for future visibility logic.
   0–999 kt, V/S ±9,900 ft/min. Simulator readback is authoritative.
 - New field values are shown whenever a valid SDK value has been received,
   except IAS in Mach mode. V/S display is not yet conditional on active mode.
-- MAX 9 button bindings and partial mode-LED feedback are experimental (see below).
-- Unknown aircraft are not controlled. 737 detection uses substring matching
-  in Aircraft.Name; same logic as validated ALT alpha.
+- MAX 9 MCP controls are retained; Classic controls and mode LEDs are experimental.
+- Rotary/LCD detection uses the existing 737 substring match in Aircraft.Name.
+  Button/LED profiles use exact aircraft identifiers from inventories.
 - Separate pending values per field absorb rapid rotations; no optimistic
   display values; the display uses the last received simulator state.
 - Portable tests cover all six encoder inputs, unit round-trips, signed V/S
@@ -130,6 +152,7 @@ is logged for future visibility logic.
 ## MAX 9 MCP bindings
 
 All outgoing button messages use Double / ReadWrite / None (unit).
+The Classic exceptions are documented above.
 Qualifiers match the aircraft inventory. Values are 1 for momentary commands
 and +/-1 for switch steps. Raw indices are zero-based.
 

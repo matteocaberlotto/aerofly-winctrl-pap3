@@ -209,7 +209,46 @@ int main() {
     auto light=mcp::led_report(7,255);
     assert(light[0]==2 && light[6]==73 && light[7]==7 && light[8]==1);
     assert(mcp::led_report(2,255)[8]==255);
+    // Classic and MAX are selected by exact Aircraft.Name, and share only
+    // controls verified in both inventories.
     s.aircraft="b737";
-    assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
+    assert(mcp::profile(s.aircraft)==mcp::Profile::Classic);
+    for(int raw=0;raw<17;++raw) {
+        const auto cmd=mcp::command({raw,true},s);
+        assert(!mcp::command({raw,false},s).binding);
+        if(raw==11 || raw==13 || raw==15 || raw==16) {
+            assert(!cmd.binding);
+        } else if(raw==10 || raw==12) {
+            assert(cmd.binding && cmd.binding->flag==tm_msg_flag::Step && cmd.value==1);
+            assert(cmd.binding->id.GetHash()==mcp::momentary[raw].id.GetHash());
+            size=count=0;
+            assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            assert(h.Flags.IsSet(tm_msg_flag::Step));
+            assert(!h.Flags.IsSet(tm_msg_flag::Toggle));
+        } else {
+            assert(cmd.binding==&mcp::momentary[raw]);
+        }
+    }
+    assert(mcp::command({27,true},s).binding==&mcp::fd_l);
+    assert(mcp::command({29,false},s).value==-1.0);
+    assert(mcp::command({32,true},s).binding==&mcp::disconnect);
+    assert(mcp::command({40,true},s).binding==&mcp::at_arm);
+    s.vertical_mode="HOLD";
+    s.ap_flags[0]=1;
+    assert(mcp::feedback(s)&mcp::led(11));
+    assert(mcp::feedback(s)&mcp::led(13));
+    // Switching back to MAX restores Toggle and its additional controls.
+    s.aircraft="b737_max9";
+    assert(mcp::command({10,true},s).binding->flag==tm_msg_flag::Toggle);
+    assert(mcp::command({12,true},s).binding->flag==tm_msg_flag::Toggle);
+    assert(mcp::command({11,true},s).binding);
+    assert(mcp::command({16,true},s).binding);
+    for(const char *aircraft:{"b737_unknown","a320",""}) {
+        s.aircraft=aircraft;
+        assert(!mcp::is_supported(s.aircraft));
+        assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
+    }
     std::cout << "Protocol, SDK and MCP button/LED tests OK\n";
 }

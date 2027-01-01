@@ -29,8 +29,24 @@ inline constexpr Binding fd_l{"FD L",tm_string_hash("Autopilot.FlightDirector0")
 inline constexpr Binding fd_r{"FD R",tm_string_hash("Autopilot.FlightDirector1"),Flag::Step};
 inline constexpr Binding disconnect{"DISENGAGE",tm_string_hash("Autopilot.Disengage"),Flag::Event};
 inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"),Flag::Step};
+// Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
+inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
+inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
+enum class Profile { Unsupported, Classic, Max9 };
+inline Profile profile(const std::string &name) {
+    if(name=="b737") return Profile::Classic;
+    if(name=="b737_max9") return Profile::Max9;
+    return Profile::Unsupported;
+}
+inline bool is_supported(const std::string &name) { return profile(name)!=Profile::Unsupported; }
+inline const char *profile_name(Profile p) {
+    switch(p) {
+        case Profile::Classic: return "737 Classic";
+        case Profile::Max9: return "737 MAX 9";
+        default: return "unmapped";
+    }
+}
 struct Action { int raw; bool pressed; };
-inline bool is_supported(const std::string &name) { return name=="b737_max9"; }
 struct Buttons {
     std::uint64_t prev=0;
     bool seeded=false;
@@ -68,8 +84,21 @@ inline int throttle_armed(const af::State &s) {
 }
 struct Command { const Binding *binding=nullptr; double value=1.0; };
 inline Command command(Action a,const af::State &s) {
-    if(!is_supported(s.aircraft)) return {};
-    if(a.raw>=0 && a.raw<17 && a.pressed) return {&momentary[a.raw],1};
+    const auto p=profile(s.aircraft);
+    if(p==Profile::Unsupported) return {};
+    if(a.raw>=0 && a.raw<17 && a.pressed) {
+        if(p==Profile::Classic) {
+            // The Classic inventory exposes EPR/FMS through the same Thrust/
+            // VerticalNavigation identifiers used by N1/VNAV. Master A/B are
+            // signed-step controls: +1 is the actual virtual-control direction.
+            // Use the disconnect bar to disengage; no per-channel state exists.
+            if(a.raw==10) return {&classic_cmd_a,1};
+            if(a.raw==12) return {&classic_cmd_b,1};
+            // No separate CWS or intervention commands in the Classic inventory.
+            if(a.raw==11 || a.raw==13 || a.raw==15 || a.raw==16) return {};
+        }
+        return {&momentary[a.raw],1};
+    }
     // Same physical polarity as our validated FlightGear profile (raw high = ON).
     if(a.raw==27) return {&fd_l,a.pressed?1.0:-1.0};
     if(a.raw==29) return {&fd_r,a.pressed?1.0:-1.0};
