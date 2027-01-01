@@ -1,0 +1,96 @@
+# Aerofly FS 4 / WinCtrl PAP3
+
+Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
+
+**0.1.0-alpha1**: one aircraft family (Boeing 737), one knob (ALT), one display (ALT).
+No other knob, autopilot button, LED, or cockpit dimmer is bound. This is a source-only
+proof of concept; neither the Windows binary nor physical hardware has been validated yet.
+
+## Build (WSL / Ubuntu)
+
+From the repository root:
+
+```sh
+make setup
+make test
+make
+```
+
+The first build downloads HIDAPI 0.14.0 via CMake if a compatible package is not
+already installed. Output: `build/win/winctrl-pap3.dll`.
+
+Alternatively, use Visual Studio 2022 and CMake in a Windows developer terminal:
+
+```powershell
+cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64
+cmake --build build/native --config Release
+ctest --test-dir build/native -C Release --output-on-failure
+```
+
+Output: `build/native/Release/winctrl-pap3.dll`.
+
+## Installation
+
+1. Close Aerofly FS 4 and SimAppPro, and any other software controlling the PAP3.
+2. Copy the DLL into the actual Windows Documents folder:
+   `Documents/Aerofly FS 4/external_dll/` (create the subfolder if needed).
+   Do not copy it to the Steam aircraft installation directory.
+3. Disable ALT knob bindings in Aerofly's joystick control settings to avoid duplicate inputs.
+4. Plug in PAP3 and start Aerofly FS 4. Load a Boeing 737 with its MCP powered.
+5. The log is written beside the DLL as `winctrl-pap3.log` (using the Windows Documents known folder).
+6. To uninstall, close the simulator and remove the DLL.
+
+Example WSL deployment (adjust username and Documents path; OneDrive redirection may differ):
+
+```sh
+make deploy AEROFLY_DIR="/mnt/c/Users/YOUR_USER/Documents/Aerofly FS 4"
+```
+
+## Acceptance test
+
+- Log starts with "WinCtrl PAP3 0.1.0-alpha1", then "PAP3 connected".
+- Log reports `Aircraft: ...` containing 737 and `ALT RX: ... ft`.
+- Aircraft selected altitude (not actual altitude) appears on the panel; other LCD windows should be blank.
+- Use the virtual altitude knob: the physical display follows.
+- Turn PAP3 ALT clockwise and counterclockwise: one detent changes altitude by 100 ft
+  in each direction and the virtual MCP display follows.
+- Rapid turns should converge to the simulator's reported altitude without drift.
+- Leave the 737: ALT commands are disabled; the LCD should blank.
+- Close the simulator: LCD is cleared and the HID handle released.
+
+If anything fails, report exact 737 variant, what happened in the virtual and physical
+displays, and send the log. If Aerofly crashes or fails to start, remove the DLL and
+send its own log (normally `tm.log` under the Aerofly Documents directory).
+
+## Notes
+
+- Official IPACS 2025-06-05 External DLL interface, version 2.
+- `Aircraft.Name` and `Autopilot.SelectedAltitude`; latter is Double, ReadWrite, Value,
+  Meter. Conversion: 1 ft = 0.3048 m.
+- Provisional 737 family detection: substring "737" in short aircraft name; not yet
+  validated with the actual Aerofly identifier.
+- 100 ft per detent, range 0–50,000 ft (prototype, not a simulator-discovered limit).
+- Absolute selected altitude is written via SDK; whether every 737 honors the message
+  is the experiment. Readback is authoritative; LCD never assumes the command succeeded.
+- LCD initialization/segment mapping/commit and ALT button bits 24/25 are taken from the
+  established PAP3 integrations. A worker thread handles HID I/O outside the simulator
+  callback. The prototype prefers joystick HID collection; interface choice is untested.
+- LCD brightness is set to a fixed value at startup, and cleared at shutdown;
+  this is not cockpit dimmer synchronization.
+- The portable core tests cover message bounds, unit conversion, segment encoding,
+  and raw edge detection. No native Windows integration test has been run.
+- Source-only release; no third-party binaries are supplied.
+
+## Sources and licenses
+
+Project code: MIT (see LICENSE).
+The official header in `third_party/ipacs/tm_external_message.h` is unmodified and
+retains its own copyright and redistribution conditions; see also
+`third_party/ipacs/NOTICE.txt`. It is not relicensed MIT. The sample CPP is not included.
+HIDAPI is separately licensed; when redistributing a built DLL, retain the applicable
+HIDAPI license and the IPACS notice in the distribution.
+
+- Official SDK: https://www.aerofly.com/developer/
+- Existing PAP3 integrations:
+  https://github.com/matteocaberlotto/flightgear-winctrl-pap3
+  https://github.com/matteocaberlotto/winctrl-xplane-plugin
