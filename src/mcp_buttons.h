@@ -32,9 +32,11 @@ inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"
 // Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
 inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
 inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
-enum class Profile { Unsupported, Classic, Max9 };
+enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9 };
 inline Profile profile(const std::string &name) {
     if(name=="b737") return Profile::Classic;
+    if(name=="b737_800") return Profile::Ng800;
+    if(name=="b737_900") return Profile::Ng900;
     if(name=="b737_max9") return Profile::Max9;
     return Profile::Unsupported;
 }
@@ -42,6 +44,8 @@ inline bool is_supported(const std::string &name) { return profile(name)!=Profil
 inline const char *profile_name(Profile p) {
     switch(p) {
         case Profile::Classic: return "737 Classic";
+        case Profile::Ng800: return "737-800 NG";
+        case Profile::Ng900: return "737-900 NG";
         case Profile::Max9: return "737 MAX 9";
         default: return "unmapped";
     }

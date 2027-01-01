@@ -245,6 +245,27 @@ int main() {
     assert(mcp::command({12,true},s).binding->flag==tm_msg_flag::Toggle);
     assert(mcp::command({11,true},s).binding);
     assert(mcp::command({16,true},s).binding);
+    // The NG inventories match every AP/course control qualifier, sender,
+    // and AP input of the MAX 9. Compare all raw actions and telemetry masks.
+    const auto max=s;
+    for(const char *aircraft:{"b737_800","b737_900"}) {
+        s=max;
+        s.aircraft=aircraft;
+        assert(mcp::profile(s.aircraft)==(s.aircraft=="b737_800"?mcp::Profile::Ng800:mcp::Profile::Ng900));
+        for(int raw=0; raw<48; ++raw) for(bool pressed:{false,true}) {
+            const auto expected=mcp::command({raw,pressed},max);
+            const auto actual=mcp::command({raw,pressed},s);
+            assert(actual.binding==expected.binding && actual.value==expected.value);
+        }
+        assert(mcp::feedback(s)==mcp::feedback(max));
+        assert(mcp::feedback(s)&mcp::led(11)); // HOLD
+        assert(mcp::feedback(s)&mcp::led(13)); // AP engaged
+        s.ap_flags[0]=0;
+        s.vertical_mode="VS";
+        assert(!(mcp::feedback(s)&(mcp::led(11)|mcp::led(13))));
+        assert(mcp::feedback(s)&mcp::led(12));
+        // Unknown/changed state must not illuminate an unsupported aircraft.
+    }
     for(const char *aircraft:{"b737_unknown","a320",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));

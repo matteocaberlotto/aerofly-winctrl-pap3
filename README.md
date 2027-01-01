@@ -2,16 +2,29 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.4.0-alpha1**: retains the validated 737 MAX 9 (`b737_max9`) profile,
-including the 0.3.1 ALT HLD fix. Adds the Boeing 737 Classic (`b737`) MCP
-profile based on its separate TMD inventory. All other 737 variants retain
-the previous six-rotary/LCD behavior until their profiles are surveyed.
+**0.4.0-alpha2**: adds the 737-800 NG and 737-900 NG to the existing
+MAX 9 and Classic profiles. The 800, 900 and MAX 9 inventories have identical
+sets of AP/course controls (message, qualifier, value), sender mappings
+(message, input) and AP input message/type pairs. They share the same
+MCP implementation; the Classic keeps its separate step-operated CMD
+selectors and unavailable buttons. Exact Aircraft.Name detection is used.
 
 | Aircraft | SDK aircraft ID | Encoders/LCD | MCP controls |
 |---|---|---|---|
 | 737 MAX 9 | `b737_max9` | Validated | Validated (partial mode LEDs) |
+| 737-800 NG | `b737_800` | Shared implementation | Same as MAX (hardware test pending) |
+| 737-900 NG | `b737_900` | Shared implementation | Same as MAX (hardware test pending) |
 | 737 Classic | `b737` | Shared implementation | Experimental |
 | Other 737 variants | Not yet surveyed | Shared implementation | Disabled |
+
+## 737 NG acceptance test
+
+Test each NG using the same procedures as the MAX 9 below. Verify the log
+shows `MCP profile: 737-800 NG` or `MCP profile: 737-900 NG`. The control
+inventory confirms equivalent command metadata, not necessarily every
+runtime FMA string or simulator lamp state. The LED mapping therefore
+requires on-hardware confirmation. The existing aggregate CMD A indicator
+and deferred Mach, bank angle, individual CMD B/CWS/FD feedback are unchanged.
 
 ## 737 Classic alpha test
 
@@ -29,16 +42,16 @@ The common bindings and LED mode mappings are reused, with these differences:
 - Send the log after checking six displays/knobs, MCP clicks, lamps and
   switching back to the MAX 9. The log shows `MCP profile: 737 Classic`
   or `MCP profile: 737 MAX 9` on aircraft change.
-- Mach numeric selection and bank angle remain deferred on both profiles.
+- Mach numeric selection and bank angle remain deferred on all profiles.
 
-## MAX 9 MCP alpha test
+## NG / MAX MCP acceptance test
 
-The MAX 9 TMD inventory identifies actual simulator control messages and
+The NG and MAX 9 TMD inventories identify identical simulator control messages and
 qualifiers. The first HID report seeds switches without sending commands.
 Commands are emitted on rising edges, or both edges for the flight directors.
 Switch polarity follows our FlightGear PAP3 profile; verify on hardware.
 
-- Test on the MAX 9 with the aircraft powered and appropriate AP conditions.
+- Test on the NG or MAX 9 with the aircraft powered and appropriate AP conditions.
 - Observe each click in the virtual cockpit, then its corresponding indicator
   on the PAP3. Also operate the virtual MCP directly to test feedback.
 - Test FD L/R in both directions, standard spring-return A/T ARM, and
@@ -149,7 +162,7 @@ is logged for future visibility logic.
 - Portable tests cover all six encoder inputs, unit round-trips, signed V/S
   display, wraparound and SDK serialization.
 
-## MAX 9 MCP bindings
+## NG / MAX MCP bindings
 
 All outgoing button messages use Double / ReadWrite / None (unit).
 The Classic exceptions are documented above.
