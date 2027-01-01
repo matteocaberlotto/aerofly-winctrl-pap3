@@ -106,7 +106,19 @@ int main() {
     assert(af::target_for(HDG,359,1)==0 && af::target_for(CRS_L,0,-1)==359);
     assert(af::target_for(ALT,12000,1)==12100 && af::target_for(VS,-100,-1)==-200);
     assert(af::target_for(IAS,250,1)==251 && af::target_for(VS,-100,1)==0);
-    assert(af::decode(HDG,-af::pi/2)==270);
+    // Real-world calibration: cockpit 090 corresponds to SDK 0; cockpit 180
+    // corresponded to old PAP3 270. Verify cardinal points and signed raw values.
+    for(auto field:{HDG,CRS_L,CRS_R}) {
+        assert(af::decode(field,af::pi/2)==0);
+        assert(af::decode(field,0)==90);
+        assert(af::decode(field,-af::pi/2)==180);
+        assert(af::decode(field,3*af::pi/2)==180);
+        assert(af::decode(field,af::pi)==270);
+        assert(std::abs(af::encode(field,90))<1e-12);
+        assert(std::abs(af::encode(field,180)-3*af::pi/2)<1e-12);
+        for(int heading=0;heading<360;++heading)
+            assert(af::decode(field,af::encode(field,heading))==heading);
+    }
     assert(af::decode(VS,NAN)==unavailable);
     // Mach flag is read only; IAS can be blanked in Mach mode.
     tm_external_message mach(af::mach_id,tm_msg_data_type::Double,tm_msg_flag::Value,

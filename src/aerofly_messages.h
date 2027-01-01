@@ -36,7 +36,8 @@ inline int decode(pap3::Field field,double raw) {
     switch(field) {
         case pap3::ALT: {int v=to_feet(raw); return v<0?pap3::unavailable:v;}
         case pap3::HDG: case pap3::CRS_L: case pap3::CRS_R:
-            return angle360(std::llround(std::fmod(raw,2*pi)*180/pi));
+            // Aerofly uses east zero and counterclockwise positive; MCP uses north and clockwise.
+            return angle360(90-std::llround(std::fmod(raw,2*pi)*180/pi));
         case pap3::IAS:
             return raw>=0 && raw<=999*meters_per_knot_second ?
                 static_cast<int>(std::lround(raw/meters_per_knot_second)):pap3::unavailable;
@@ -49,7 +50,9 @@ inline int decode(pap3::Field field,double raw) {
 inline double encode(pap3::Field field,int value) {
     switch(field) {
         case pap3::ALT: return to_meters(value);
-        case pap3::HDG: case pap3::CRS_L: case pap3::CRS_R: return value*pi/180;
+        case pap3::HDG: case pap3::CRS_L: case pap3::CRS_R:
+            // Inverse of decode. Keep the same [0,2pi) outgoing range used in alpha1.
+            return angle360(90-static_cast<long long>(value))*pi/180;
         case pap3::IAS: return value*meters_per_knot_second;
         case pap3::VS: return value*meters_per_fpm_second;
         default: return 0;

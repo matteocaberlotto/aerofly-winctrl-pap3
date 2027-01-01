@@ -2,9 +2,9 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.2.0-alpha1**: Boeing 737 family, all six rotary selections and their LCD
-windows (ALT, HDG, IAS, V/S, CRS left/right). ALT was validated on hardware in
-v0.1.0; the new bindings need simulator/hardware validation.
+**0.2.0-alpha2**: Boeing 737 family, all six rotary selections and their LCD
+windows (ALT, HDG, IAS, V/S, CRS left/right). ALT, IAS and V/S were validated on hardware; HDG/CRS inputs and feedback
+worked in alpha1 but reported a shifted angle. Alpha2 corrects the conversion.
 
 ## Build (WSL / Ubuntu)
 
@@ -83,7 +83,8 @@ Aircraft name via `Aircraft.Name`. Read-only Mach state via
 `Autopilot.UseMachNumber`; V/S mode name via `Autopilot.ActiveVerticalMode`
 is logged for future visibility logic.
 
-- Heading/course normalize to 0–359. Temporary limits: ALT 0–50,000 ft, IAS
+- Heading/course convert between Aerofly east-zero counterclockwise radians and
+  MCP north-zero clockwise degrees (90° minus raw angle, modulo 360). Temporary limits: ALT 0–50,000 ft, IAS
   0–999 kt, V/S ±9,900 ft/min. Simulator readback is authoritative.
 - New field values are shown whenever a valid SDK value has been received,
   except IAS in Mach mode. V/S display is not yet conditional on active mode.
