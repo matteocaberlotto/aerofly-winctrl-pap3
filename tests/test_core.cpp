@@ -127,5 +127,19 @@ int main() {
     mach.AddToByteStream(tx.data(),size,count);
     s.receive(tx.data(),size,count);
     assert(s.mach_known && s.mach);
+    // Preflight mode telemetry: preserve empty/absent distinction, support String8 and boolean doubles.
+    tm_msg_header mode(af::mode_ids[0],tm_msg_data_type::String8,
+        tm_msg_flag_set{tm_msg_flag::Value},tm_msg_access::Read,tm_msg_unit::None);
+    const char lateral[]="TEST_HDG";
+    mode.MessageSize=sizeof(mode)+sizeof(lateral);
+    std::memcpy(tx.data(),&mode,sizeof(mode));
+    std::memcpy(tx.data()+sizeof(mode),lateral,sizeof(lateral));
+    size=mode.MessageSize; count=1;
+    tm_external_message engaged(af::flag_ids[0],tm_msg_data_type::Double,tm_msg_flag::Value,
+        tm_msg_access::Read,tm_msg_unit::None);
+    engaged.SetValue(1.0); engaged.AddToByteStream(tx.data(),size,count);
+    s.receive(tx.data(),size,count);
+    assert(s.ap_mode_seen[0] && s.ap_modes[0]=="TEST_HDG" && !s.ap_mode_seen[1]);
+    assert(s.ap_flags[0]==1 && s.ap_flags[1]==-1);
     std::cout << "Protocol and SDK tests OK\n";
 }

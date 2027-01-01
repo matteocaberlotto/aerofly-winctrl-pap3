@@ -46,6 +46,9 @@ std::array<Clock::time_point,pap3::field_count> sent_at{};
 std::array<bool,pap3::field_count> first_field{};
 std::string last_vertical_mode;
 int last_mach=-1;
+std::array<std::string,5> last_ap_modes{};
+std::array<bool,5> last_ap_mode_seen{};
+std::array<int,3> last_ap_flags{{-1,-1,-1}};
 std::uint64_t callbacks=0, parsed_total=0, aircraft_total=0, alt_total=0;
 std::uint64_t parse_errors=0;
 Clock::time_point last_summary{};
@@ -202,9 +205,10 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.2.0-alpha2 | ALT HDG IAS VS CRS");
+        log("WinCtrl PAP3 0.3.0-preflight | ALT HDG IAS VS CRS + autopilot telemetry");
         sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
+        last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
         callbacks=parsed_total=aircraft_total=alt_total=parse_errors=0;
         first_header_logged=first_aircraft_logged=first_alt_logged=false;
         last_summary=Clock::now();
@@ -275,6 +279,7 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         if(sim.new_aircraft) {
             ++generation; pending=pap3::empty_values(); clear_steps();
             log("Aircraft: "+sim.aircraft);
+            last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
         }
         for(std::size_t f=0;f<pap3::field_count;++f) {
             if(stats.field_messages[f] && !first_field[f]) {
@@ -289,6 +294,20 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         }
         if(last_vertical_mode!=sim.vertical_mode) {
             last_vertical_mode=sim.vertical_mode; log("Vertical mode: "+last_vertical_mode);
+        }
+        if(af::is737(sim.aircraft)) {
+            for(std::size_t m=0;m<5;++m) {
+                if(sim.ap_mode_seen[m] && (!last_ap_mode_seen[m] || sim.ap_modes[m]!=last_ap_modes[m])) {
+                    last_ap_mode_seen[m]=true; last_ap_modes[m]=sim.ap_modes[m];
+                    log(std::string("AP ")+af::mode_names[m]+"='"+sim.ap_modes[m]+"'");
+                }
+            }
+            for(std::size_t m=0;m<3;++m) {
+                if(sim.ap_flags[m]>=0 && sim.ap_flags[m]!=last_ap_flags[m]) {
+                    last_ap_flags[m]=sim.ap_flags[m];
+                    log(std::string("AP ")+af::flag_names[m]+"="+std::to_string(sim.ap_flags[m]));
+                }
+            }
         }
         auto confirmed=af::is737(sim.aircraft)?sim.values:pap3::empty_values();
         if(sim.mach) confirmed[pap3::IAS]=pap3::unavailable;

@@ -2,9 +2,34 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.2.0-alpha2**: Boeing 737 family, all six rotary selections and their LCD
+**0.3.0-preflight**: Boeing 737 family, all six rotary selections and their LCD
 windows (ALT, HDG, IAS, V/S, CRS left/right). ALT, IAS and V/S were validated on hardware; HDG/CRS inputs and feedback
 worked in alpha1 but reported a shifted angle. Alpha2 corrects the conversion.
+
+## 0.3.0 preflight: collect actual MCP bindings
+
+No new physical buttons or LEDs are enabled yet. This build retains the validated
+0.2.0 behavior and logs SDK AP mode names and flags when they change. It also
+provides a read-only TMD metadata inventory, for determining the exact messages
+and qualifiers used by the target aircraft.
+
+Use Steam > Manage > Browse local files, then identify the Boeing 737-800 NG
+aircraft directory under `aircraft`. The current aircraft short name appears
+in the plugin log. From WSL, run:
+
+```sh
+python3 scripts/tmd_inventory.py "/mnt/c/PATH/TO/Aerofly FS 4 Flight Simulator/aircraft/ACTUAL_737_FOLDER" -o 737-tmd-inventory.json
+```
+
+The output contains relative filenames, control actions, message identifiers,
+qualifiers, values, and relevant sender/input metadata; no geometry or complete
+commercial aircraft files. Files that are not readable text are reported as skipped.
+
+Install the new diagnostic DLL, load the 737 (in flight for AP engagement tests),
+and operate the virtual MCP: FD L/R, A/T ARM, SPEED, HDG SEL, LNAV, VOR/LOC,
+APP, LVL CHG, VNAV, ALT HOLD, V/S, CMD A/B and disconnect. Only test modes
+that are available in the existing flight conditions. Pause a second between actions.
+Send the generated inventory and `winctrl-pap3.log` after closing the sim.
 
 ## Build (WSL / Ubuntu)
 

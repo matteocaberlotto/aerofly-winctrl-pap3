@@ -70,6 +70,16 @@ inline int target_for(pap3::Field field,int base,int delta) {
         default: return base;
     }
 }
+// SDK read-only mode telemetry for the 0.3.0 binding survey.
+inline constexpr const char *mode_names[]={"ActiveLateralMode","ArmedLateralMode","ArmedVerticalMode","ArmedApproachMode","ActiveAutoThrottleMode"};
+inline constexpr tm_string_hash mode_ids[]={
+    tm_string_hash("Autopilot.ActiveLateralMode"),tm_string_hash("Autopilot.ArmedLateralMode"),
+    tm_string_hash("Autopilot.ArmedVerticalMode"),tm_string_hash("Autopilot.ArmedApproachMode"),
+    tm_string_hash("Autopilot.ActiveAutoThrottleMode")};
+inline constexpr const char *flag_names[]={"Engaged","ThrottleEngaged","SpeedManaged"};
+inline constexpr tm_string_hash flag_ids[]={
+    tm_string_hash("Autopilot.Engaged"),tm_string_hash("Autopilot.ThrottleEngaged"),
+    tm_string_hash("Autopilot.SpeedManaged")};
 struct ReceiveStats {
     tm_uint32 parsed=0, aircraft_messages=0, altitude_messages=0;
     std::array<tm_uint32,pap3::field_count> field_messages{};
@@ -104,6 +114,9 @@ struct State {
     bool mach=false;
     bool mach_known=false;
     std::string vertical_mode;
+    std::array<std::string,5> ap_modes{};
+    std::array<bool,5> ap_mode_seen{};
+    std::array<int,3> ap_flags{{-1,-1,-1}};
     bool new_altitude=false;
     bool new_aircraft=false;
     ReceiveStats receive(const tm_uint8 *data, tm_uint32 size, tm_uint32 count) {
@@ -115,6 +128,9 @@ struct State {
         std::array<bool,pap3::field_count> have{};
         bool have_mach=false, found_mach=false;
         bool have_mode=false; std::string found_mode;
+        std::array<std::string,5> found_modes{};
+        std::array<bool,5> have_modes{};
+        std::array<int,3> found_flags{{-1,-1,-1}};
         for(tm_uint32 i=0;i<count;++i) {
             if(p>size || size-p<sizeof(tm_msg_header)) {
                 stats.error="truncated header"; stats.error_offset=p; break;
@@ -136,7 +152,7 @@ struct State {
                 if((h.DataType==tm_msg_data_type::String && n>=sizeof(tm_chartype)) ||
                    (h.DataType==tm_msg_data_type::String8 && n>=1)) {
                     auto next=aircraft_name(payload,n,h.DataType);
-                    if(next!=aircraft) { aircraft=next; values=pap3::empty_values(); mach=false; mach_known=false; vertical_mode.clear(); new_aircraft=true; }
+                    if(next!=aircraft) { aircraft=next; values=pap3::empty_values(); mach=false; mach_known=false; vertical_mode.clear(); ap_modes={}; ap_mode_seen={}; ap_flags={{-1,-1,-1}}; new_aircraft=true; }
                 }
             } else if(h.MessageID==mach_id.GetHash() && h.DataType==tm_msg_data_type::Double && n==sizeof(double)) {
                 double value=0; std::memcpy(&value,payload,sizeof value);
@@ -146,6 +162,18 @@ struct State {
                     found_mode=aircraft_name(payload,n,h.DataType); have_mode=true;
                 }
             } else {
+                for(std::size_t m=0;m<5;++m) {
+                    if(h.MessageID==mode_ids[m].GetHash() &&
+                      (h.DataType==tm_msg_data_type::String || h.DataType==tm_msg_data_type::String8)) {
+                        found_modes[m]=aircraft_name(payload,n,h.DataType); have_modes[m]=true;
+                    }
+                }
+                for(std::size_t m=0;m<3;++m) {
+                    if(h.MessageID==flag_ids[m].GetHash() && h.DataType==tm_msg_data_type::Double && n==sizeof(double)) {
+                        double value=0; std::memcpy(&value,payload,sizeof value);
+                        if(std::isfinite(value)) found_flags[m]=value>0.5?1:0;
+                    }
+                }
                 for(std::size_t f=0;f<pap3::field_count;++f) {
                     if(h.MessageID!=bindings[f].id.GetHash()) continue;
                     ++stats.field_messages[f];
@@ -168,6 +196,8 @@ struct State {
         new_altitude=have[pap3::ALT];
         if(have_mach) { mach=found_mach; mach_known=true; }
         if(have_mode) vertical_mode=found_mode;
+        for(std::size_t m=0;m<5;++m) if(have_modes[m]) {ap_modes[m]=found_modes[m]; ap_mode_seen[m]=true;}
+        for(std::size_t m=0;m<3;++m) if(found_flags[m]>=0) ap_flags[m]=found_flags[m];
         return stats;
     }
 };
