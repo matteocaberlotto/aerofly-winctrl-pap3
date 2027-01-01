@@ -10,6 +10,7 @@ using Frame = std::array<std::uint8_t, 64>;
 inline constexpr std::uint16_t vid = 0x4098, pid = 0xbf0f;
 inline constexpr int blank = -1;
 inline constexpr int unavailable = -1000000;
+inline constexpr int managed = -1000001; // three dashes, not a numeric target
 enum Field : std::size_t { ALT, HDG, IAS, VS, CRS_L, CRS_R, field_count };
 using Values = std::array<int,field_count>;
 inline constexpr Values empty_values() { return {unavailable,unavailable,unavailable,unavailable,unavailable,unavailable}; }
@@ -44,6 +45,11 @@ inline void segment_digit(Frame &b,int top,int weight,int digit) {
         if(masks[digit]&(1<<row)) b[top-row*4]|=static_cast<std::uint8_t>(weight);
 }
 inline void three_digits(Frame &b,int value,int top,int weight,bool suppress_hundreds=false) {
+    if(value==managed) {
+        // Segment G is row 6; each weight selects one digit.
+        b[top-24]|=static_cast<std::uint8_t>(weight|weight*2|weight*4);
+        return;
+    }
     if(value<0 || value>999) return;
     for(int i=0;i<3;++i) {
         if(i==2 && suppress_hundreds && value==0) break;

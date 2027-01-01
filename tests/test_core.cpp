@@ -266,7 +266,77 @@ int main() {
         assert(mcp::feedback(s)&mcp::led(12));
         // Unknown/changed state must not illuminate an unsupported aircraft.
     }
-    for(const char *aircraft:{"b737_unknown","a320",""}) {
+    // Every surveyed Airbus uses the same primary FCU relative-step controls.
+    // Narrowbody and A330 use Event for AP/ATHR, A350/A380 use Toggle and common FD.
+    for(const char *aircraft:{"a319","a320","a320_neo","a321","a330_300","a350_1000","a380"}) {
+        s={}; s.aircraft=aircraft;
+        const auto p=mcp::profile(s.aircraft);
+        assert(mcp::is_airbus(p) && mcp::relative_mask(p)==15);
+        const bool shared=s.aircraft=="a350_1000" || s.aircraft=="a380";
+        const bool hold=shared || s.aircraft=="a330_300";
+        assert(mcp::shared_fd(p)==shared && mcp::native_hold(p)==hold);
+        const int raw_map[]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,32,40};
+        for(int raw:raw_map) {
+            const auto cmd=mcp::command({raw,true},s);
+            if(raw==13 && shared) { assert(!cmd.binding); continue; }
+            assert(cmd.binding && cmd.value==1 && !mcp::command({raw,false},s).binding);
+            size=count=0;
+            assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count) && count==1);
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            assert(h.MessageID==cmd.binding->id.GetHash() && h.Flags.IsSet(cmd.binding->flag));
+        }
+        assert(mcp::command({0,true},s).binding==&mcp::airbus::managed_speed);
+        assert(mcp::command({1,true},s).binding==&mcp::airbus::selected_speed);
+        assert(mcp::command({2,true},s).binding==&mcp::airbus::managed_alt);
+        assert(mcp::command({3,true},s).binding==&mcp::airbus::selected_alt);
+        assert(mcp::command({4,true},s).binding==&mcp::airbus::selected_hdg);
+        assert(mcp::command({5,true},s).binding==&mcp::airbus::managed_hdg);
+        assert(mcp::command({8,true},s).binding==(hold?&mcp::airbus::hold:&mcp::airbus::managed_alt));
+        for(auto raw:{10,12,40}) assert(mcp::command({raw,true},s).binding->flag==(shared?tm_msg_flag::Toggle:tm_msg_flag::Event));
+        for(bool pressed:{false,true}) {
+            assert(mcp::command({27,pressed},s).binding==(shared?&mcp::airbus::fd_common:&mcp::airbus::fd1));
+            assert(mcp::command({29,pressed},s).binding==(shared?nullptr:&mcp::airbus::fd2));
+        }
+        assert(!mcp::command({15,true},s).binding && !mcp::command({16,true},s).binding);
+        for(auto field:{ALT,HDG,IAS,VS}) for(auto direction:{-1,1}) {
+            const auto cmd=mcp::relative_step(p,field,direction);
+            assert(cmd.binding==&mcp::airbus::rotary[field] && cmd.binding->flag==tm_msg_flag::Step);
+            assert(cmd.value==direction*(field==HDG?-1:1));
+            size=count=0;
+            assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            double raw{}; std::memcpy(&raw,tx.data()+pos,sizeof raw);
+            assert(h.Flags.IsSet(tm_msg_flag::Step) && raw==cmd.value);
+        }
+        assert(!mcp::relative_step(p,CRS_L,1).binding);
+        s.values={12000,270,240,-1500,45,180};
+        s.ap_flags[2]=0;
+        assert(mcp::display_values(s)==s.values);
+        s.ap_flags[2]=1;
+        auto managed=mcp::display_values(s);
+        assert(managed[IAS]==pap3::managed && managed[ALT]==12000);
+        const auto dashed=panel_frame(1,managed);
+        assert((dashed[29]&7)==7); // only segment G on each IAS digit
+        for(int row=0;row<6;++row) assert((dashed[53-row*4]&7)==0);
+        s.mach=true; s.ap_flags[2]=0;
+        assert(mcp::display_values(s)[IAS]==unavailable);
+        assert(mcp::relative_step(p,IAS,1).binding); // Mach knob still functional
+        s.mach=false; s.ap_flags[0]=1; s.ap_flags[1]=1; s.ap_flags[2]=1;
+        s.ap_modes[0]="NAV"; s.vertical_mode="OP CLB";
+        assert(mcp::feedback(s)==(mcp::led(3)|mcp::led(6)|mcp::led(8)|mcp::led(13)|mcp::led(17)));
+        s.ap_flags[2]=0; s.ap_modes[0]="HDG"; s.vertical_mode="HOLD";
+        assert(mcp::feedback(s)==(mcp::led(4)|mcp::led(7)|mcp::led(11)|mcp::led(13)|mcp::led(17)));
+        assert(!(mcp::feedback(s)&(mcp::led(14)|mcp::led(15)|mcp::led(18)|mcp::led(19))));
+    }
+    // Boeing retains absolute-target encoders and existing values.
+    s.aircraft="b737_max9"; s.mach=false;
+    assert(mcp::relative_mask(mcp::Profile::Max9)==0);
+    assert(!mcp::relative_step(mcp::Profile::Max9,IAS,1).binding);
+    s.ap_flags[2]=1;
+    assert(mcp::display_values(s)==s.values);
+    for(const char *aircraft:{"b737_unknown","a320_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));
         assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);

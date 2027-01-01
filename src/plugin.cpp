@@ -33,7 +33,7 @@ std::string describe(const pap3::Values &values) {
     for(std::size_t i=0;i<values.size();++i) {
         if(i) result+=" ";
         result+=std::string(pap3::names[i])+"="+
-             (values[i]==pap3::unavailable?"--":std::to_string(values[i]));
+             (values[i]==pap3::unavailable?"--":values[i]==pap3::managed?"---":std::to_string(values[i]));
     }
     return result;
 }
@@ -42,6 +42,7 @@ std::atomic<unsigned> generation{0};
 std::thread hid_thread;
 std::atomic<mcp::LedMask> led_mask{0};
 std::atomic<bool> mcp_enabled{false};
+std::atomic<unsigned> relative_fields{0};
 std::mutex action_mutex;
 std::deque<mcp::Action> actions;
 void clear_actions() {
@@ -49,7 +50,7 @@ void clear_actions() {
     actions.clear();
 }
 void reset_mcp() {
-    mcp_enabled=false; led_mask=0; clear_actions();
+    mcp_enabled=false; relative_fields=0; led_mask=0; clear_actions();
 }
 af::State sim;
 std::mutex log_mutex;
@@ -189,8 +190,12 @@ void hid_loop() {
             const bool fresh=now_ms()-last_update_ms.load()<1000;
             const bool testing=Clock::now()<self_test_end;
             const auto values=testing?self_test:(fresh?selected_snapshot():pap3::empty_values());
+            const unsigned relative=relative_fields.load();
+            const auto accepts=[&](std::size_t f) {
+                return (relative&(1u<<f)) || values[f]!=pap3::unavailable;
+            };
             for(std::size_t f=0;f<pap3::field_count;++f)
-                if(!fresh || values[f]==pap3::unavailable) steps[f]=0;
+                if(!fresh || !accepts(f)) steps[f]=0;
             // Drain HID input before refreshing LCD; no simulator callback blocks on USB.
             std::uint8_t input[128]{};
             int n=hid_read_timeout(d,input,sizeof input,10);
@@ -213,7 +218,7 @@ void hid_loop() {
                     const int delta=deltas[f];
                     if(!delta) continue;
                     log(std::string("HID ")+pap3::names[f]+" detent: "+std::to_string(delta));
-                    if(!testing && fresh && values[f]!=pap3::unavailable && generation.load()==gen)
+                    if(!testing && fresh && accepts(f) && generation.load()==gen)
                         steps[f].fetch_add(delta);
                 }
                 n=hid_read_timeout(d,input,sizeof input,0);
@@ -247,7 +252,7 @@ __declspec(dllexport) bool Aerofly_FS_4_External_DLL_Init(HINSTANCE) {
     if(running.exchange(true)) return true;
     try {
         open_log();
-        log("WinCtrl PAP3 0.4.0-alpha2 | 737 Classic, NG and MAX 9 MCP profiles");
+        log("WinCtrl PAP3 0.5.0-alpha1 | 737 and Airbus FCU profiles");
         sim={}; blank_selected(); pending=pap3::empty_values(); clear_steps(); reset_mcp(); last_update_ms=0;
         first_field.fill(false); last_vertical_mode.clear(); last_mach=-1;
         last_ap_modes={}; last_ap_mode_seen={}; last_ap_flags={{-1,-1,-1}};
@@ -333,12 +338,12 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
         }
         if(sim.mach_known && last_mach!=static_cast<int>(sim.mach)) {
             last_mach=static_cast<int>(sim.mach);
-            log(sim.mach?"Speed mode: MACH (IAS disabled)":"Speed mode: IAS");
+            log(sim.mach?(mcp::is_airbus(mcp::profile(sim.aircraft))?"Speed mode: MACH (numeric display unavailable; FCU steps enabled)":"Speed mode: MACH (IAS disabled)"):"Speed mode: IAS");
         }
         if(last_vertical_mode!=sim.vertical_mode) {
             last_vertical_mode=sim.vertical_mode; log("Vertical mode: "+last_vertical_mode);
         }
-        if(af::is737(sim.aircraft)) {
+        if(af::is737(sim.aircraft) || mcp::is_airbus(mcp::profile(sim.aircraft))) {
             for(std::size_t m=0;m<5;++m) {
                 if(sim.ap_mode_seen[m] && (!last_ap_mode_seen[m] || sim.ap_modes[m]!=last_ap_modes[m])) {
                     last_ap_mode_seen[m]=true; last_ap_modes[m]=sim.ap_modes[m];
@@ -353,8 +358,10 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
             }
         }
         // Only explicitly surveyed profiles get button commands; preserve 737-family LCDs.
-        const bool active=mcp::is_supported(sim.aircraft);
+        const auto active_profile=mcp::profile(sim.aircraft);
+        const bool active=active_profile!=mcp::Profile::Unsupported;
         led_mask=mcp::feedback(sim);
+        relative_fields=mcp::relative_mask(active_profile);
         mcp_enabled=active;
         if(active) {
             std::lock_guard<std::mutex> guard(action_mutex);
@@ -373,10 +380,29 @@ __declspec(dllexport) void Aerofly_FS_4_External_DLL_Update(
                 else log("MCP unmapped or state unknown: raw="+std::to_string(event.raw));
             }
         }
-        auto confirmed=af::is737(sim.aircraft)?sim.values:pap3::empty_values();
-        if(sim.mach) confirmed[pap3::IAS]=pap3::unavailable;
+        const auto confirmed=mcp::display_values(sim);
         for(std::size_t f=0;f<pap3::field_count;++f) {
             const int prior=selected[f].exchange(confirmed[f]);
+            if(mcp::relative_mask(active_profile)&(1u<<f)) {
+                // Airbus FCU step controls must work even in managed/Mach mode
+                // or when a particular numeric window is unavailable.
+                pending[f]=pap3::unavailable;
+                if(prior!=confirmed[f])
+                    log(std::string(pap3::names[f])+" RX: "+(confirmed[f]==pap3::managed?"---":
+                        confirmed[f]==pap3::unavailable?"--":std::to_string(confirmed[f])));
+                int delta=std::clamp(steps[f].exchange(0),-64,64);
+                const auto cmd=mcp::relative_step(active_profile,static_cast<pap3::Field>(f),delta);
+                int sent=0,sign=delta>0?1:-1;
+                // Send individual step events, not an assumed multi-detent
+                // magnitude. Keep a bounded backlog if SDK capacity is small.
+                for(int i=0;delta && i<16;++i) {
+                    if(!mcp::write_command(cmd,output,output_cap,output_size,output_count)) break;
+                    delta-=sign; sent+=sign;
+                }
+                if(delta) steps[f].fetch_add(delta);
+                if(sent) log(std::string(pap3::names[f])+" STEP TX: "+std::to_string(sent));
+                continue;
+            }
             if(confirmed[f]==pap3::unavailable) {
                 pending[f]=pap3::unavailable; steps[f]=0; continue;
             }
