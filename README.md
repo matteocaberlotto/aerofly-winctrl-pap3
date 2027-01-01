@@ -2,10 +2,11 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.10.0-alpha1**: adds the Beechcraft Baron B58 and King Air C90 GTX.
-The Extra 330 was surveyed but has no autopilot/MCP to bind.
-All 19 previous profiles are unchanged, including the verified C172
-AP master/disconnect and the deferred CRJ-900 profile.
+**0.10.0-alpha2**: Baron B58 V/S button now uses the SDK Event qualifier
+validated on C172, after alpha1 testing reported no V/S mode activation
+or rotary response. The native UP/DN rotary is unchanged for now.
+King Air C90 GTX hardware testing reported no issues. All other
+profiles are unchanged; Extra 330 has no AP/MCP to bind.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -29,7 +30,7 @@ AP master/disconnect and the deferred CRJ-900 profile.
 | CRJ-900 | `crj900` | Alpha (testing deferred) |
 | Cessna 172 | `c172` | Tested |
 | Baron B58 | `b58` | Alpha |
-| King Air C90 GTX | `c90gtx` | Alpha |
+| King Air C90 GTX | `c90gtx` | Tested |
 | Extra 330 | `extra330` | Not applicable (no AP/MCP) |
 
 ## Baron B58 / King Air C90 GTX acceptance test (0.10.0)
@@ -52,7 +53,7 @@ FD, yaw damper and coupling LED feedback is not independently exposed.
 | LNAV / VOR LOC | Autopilot.Navigation (Toggle) | Same |
 | APP | Autopilot.Approach (Toggle) | Same |
 | ALT HOLD | Autopilot.AltitudeHold (Toggle) | Same |
-| V/S | Autopilot.VerticalSpeed (Toggle) | Same |
+| V/S | Autopilot.VerticalSpeed (Event) | Autopilot.VerticalSpeed (Toggle) |
 | LVL CHG | Autopilot.ARM (Toggle) | Autopilot.FlightLevelChange (Toggle) |
 | SPEED | Unbound | Autopilot.FlightLevelChange (Toggle) |
 | VNAV | Unbound | Autopilot.VerticalNavigation (Toggle) |
@@ -72,6 +73,11 @@ VNAV is distinct. The Mach numeric window is unavailable when Mach mode
 is indicated; the speed rotary remains enabled. N1, CMD B, SPD INTV,
 A/T and the bank selector are left unbound; no fabricated state is
 reported for them.
+
+On B58 alpha2, test entering V/S mode via the PAP3 button first, then
+UP/DN rotary response while the mode is active. The Event qualifier is
+a targeted hypothesis; the native UP/DN Step binding is unchanged.
+King Air was reported working in alpha1; its bindings remain unchanged.
 
 Test both OBS encoders and verify independent generic SDK course readback.
 The C90 GTX uses native pilot/copilot Step bindings; as with the CRJ,

@@ -573,7 +573,8 @@ int main() {
                 case 1: expected=king?&mcp::c90::flc:nullptr; break;
                 case 2: expected=king?&mcp::momentary[2]:nullptr; break;
                 case 3: expected=king?&mcp::c90::flc:&mcp::b58::arm; break;
-                case 4: case 7: case 8: case 9: expected=&mcp::momentary[raw]; break;
+                case 4: case 7: case 8: expected=&mcp::momentary[raw]; break;
+                case 9: expected=king?&mcp::momentary[9]:&mcp::c172::vs; break;
                 case 5: case 6: expected=king?&mcp::c90::nav:&mcp::b58::nav; break;
                 case 10: expected=&mcp::c172::master; break;
                 case 11: expected=king?&mcp::c90::cpl:&mcp::b58::yd; break;
@@ -590,7 +591,7 @@ int main() {
             assert(release.binding==((raw==27 || (king && raw==29))?expected:nullptr));
             if(!expected) continue;
             assert(cmd.value==1);
-            assert(expected->flag==((raw==10 || raw==32 || (king && (raw==27 || raw==29)))?
+            assert(expected->flag==((raw==10 || raw==32 || (!king && raw==9) || (king && (raw==27 || raw==29)))?
                 tm_msg_flag::Event:tm_msg_flag::Toggle));
             size=count=0;
             assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));

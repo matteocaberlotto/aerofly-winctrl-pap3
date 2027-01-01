@@ -326,7 +326,8 @@ inline Command b58_command(Action a) {
     if(!a.pressed) return {};
     switch(a.raw) {
         case 3: case 16: return {&b58::arm,1};
-        case 4: case 7: case 8: case 9: return {&momentary[a.raw],1};
+        case 4: case 7: case 8: return {&momentary[a.raw],1};
+        case 9: return {&c172::vs,1}; // SDK Event, as on the validated C172
         case 5: case 6: return {&b58::nav,1};
         case 10: return {&c172::master,1}; // SDK Event, validated on C172
         case 11: return {&b58::yd,1};
