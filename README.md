@@ -2,10 +2,9 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.8.0-alpha2**: CRJ-900 bench feedback fixes: inverted pitch-wheel
-polarity, SPEED mode LED for the observed CLB mode (also DES), and an
-experimental switch to absolute CRS commands. All 17 earlier Boeing
-and Airbus profiles are unchanged.
+**0.9.0-alpha1**: adds the Cessna 172 classic-panel autopilot profile.
+The 18 earlier profiles are unchanged, including the CRJ-900 alpha2
+experimental course bindings.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -26,7 +25,48 @@ and Airbus profiles are unchanged.
 | 787 | `b787` | Tested |
 | 787-9 | `b787_9` | Tested |
 | 747 | `b747` | Tested |
-| CRJ-900 | `crj900` | Alpha |
+| CRJ-900 | `crj900` | Alpha (testing deferred) |
+| Cessna 172 | `c172` | Alpha |
+
+## Cessna 172 classic-panel acceptance test (0.9.0)
+
+The C172 has a single AP with altitude preselect and UP/DN buttons.
+The IAS window is deliberately blank and its encoder is disabled:
+the surveyed autopilot has no selected-speed control.
+
+| PAP3 | C172 action | SDK message | Qualifier |
+|---|---|---|---|
+| ALT rotary | Altitude preselect | Autopilot.SelectedAltitude | Step |
+| HDG rotary | Heading bug | Autopilot.SelectedHeading | Step inverted |
+| V/S rotary | UP/DN | Autopilot.Vertical | Step (+1 UP / -1 DN) |
+| CRS L rotary | NAV1 OBS | Navigation.SelectedCourse1 | Step inverted |
+| CRS R rotary | NAV2 OBS | Navigation.SelectedCourse2 | Step inverted |
+| LVL CHG / ALT INTV | ARM (altitude preselect) | Autopilot.ARM | Event |
+| HDG SEL | HDG | Autopilot.Heading | Event |
+| LNAV / VOR LOC | NAV | Autopilot.Navigation | Event |
+| APP | APR | Autopilot.Approach | Event |
+| ALT HOLD | ALT | Autopilot.AltitudeHold | Event |
+| V/S | VS | Autopilot.VerticalSpeed | Event |
+| CMD A | AP | Autopilot.Master | Toggle |
+| CWS B | REV (back course) | Autopilot.REV | Event |
+| DISENGAGE | AP off if SDK confirms engaged | Autopilot.Master | Toggle (guarded) |
+
+Other controls (including SPEED, A/T, FD, CMD B, CWS A, C/O and the
+bank selector) are deliberately unbound. NAV follows the simulator's
+chosen navigation source. LVL CHG indicates altitude arming, not
+speed-based climb. CMD A reflects the SDK's aggregate AP engagement;
+the other mode LEDs use candidate SDK aliases pending a runtime trace.
+The disconnect bar uses a guarded toggle, never engaging AP when its
+state is off or unknown.
+
+Check ALT/HDG/VS and both OBS knobs in both directions. The three
+autopilot numeric senders were identified; course readback via the
+generic SDK messages has not yet been confirmed, so OBS commands
+remain enabled even if one or both CRS windows are blank. Verify
+the two OBS knobs independently. Press CMD A, HDG SEL, ALT HOLD,
+LVL CHG, V/S, VOR LOC, APP, CWS B and DISENGAGE and check telemetry
+and corresponding lamps. The V/S encoder follows native UP/DN
+behavior, which can depend on the active AP mode.
 
 ## CRJ-900 FGCP acceptance test (0.8.0)
 

@@ -484,7 +484,75 @@ int main() {
         s.vertical_mode=mode;
         assert(mcp::feedback(s)==(mcp::led(7)|mcp::led(11)|mcp::led(13)));
     }
-    for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown","crj_unknown",""}) {
+    // C172: native classic-panel AP buttons and OBS steps; no selected IAS.
+    s={}; s.aircraft="c172";
+    const auto c172=mcp::profile(s.aircraft);
+    assert(c172==mcp::Profile::C172 && mcp::is_supported(s.aircraft));
+    assert(mcp::relative_mask(c172)==((1u<<ALT)|(1u<<HDG)|(1u<<VS)|(1u<<CRS_L)|(1u<<CRS_R)));
+    const std::array<std::pair<int,const mcp::Binding*>,10> c172_keys{{
+        {3,&mcp::c172::arm},{4,&mcp::c172::heading},{5,&mcp::c172::nav},
+        {6,&mcp::c172::nav},{7,&mcp::c172::approach},{8,&mcp::c172::hold},
+        {9,&mcp::c172::vs},{10,&mcp::c172::master},{13,&mcp::c172::rev},{16,&mcp::c172::arm}
+    }};
+    for(const auto &[raw,binding]:c172_keys) {
+        const auto cmd=mcp::command({raw,true},s);
+        assert(cmd.binding==binding && cmd.value==1);
+        assert(binding->flag==(raw==10?tm_msg_flag::Toggle:tm_msg_flag::Event));
+        assert(!mcp::command({raw,false},s).binding);
+        size=count=0;
+        assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+        tm_uint32 pos=0;
+        const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+        assert(h.MessageID==binding->id.GetHash() && h.Flags.IsSet(binding->flag));
+    }
+    for(int raw:{0,1,2,11,12,14,15,27,29,31,33,34,35,36,37,40})
+        for(bool pressed:{false,true}) assert(!mcp::command({raw,pressed},s).binding);
+    for(int ap:{-1,0,1}) {
+        s.ap_flags[0]=ap;
+        const auto cmd=mcp::command({32,true},s);
+        assert(cmd.binding==(ap==1?&mcp::c172::master:nullptr));
+        assert(!mcp::command({32,false},s).binding);
+    }
+    const std::array<tm_string_hash,field_count> c172_rotary_ids{{
+        tm_string_hash("Autopilot.SelectedAltitude"),tm_string_hash("Autopilot.SelectedHeading"),
+        tm_string_hash(""),tm_string_hash("Autopilot.Vertical"),
+        tm_string_hash("Navigation.SelectedCourse1"),tm_string_hash("Navigation.SelectedCourse2")
+    }};
+    for(auto f:{ALT,HDG,VS,CRS_L,CRS_R}) {
+        assert(!mcp::relative_step(c172,f,0).binding);
+        for(int sign:{-1,1}) {
+            const auto cmd=mcp::relative_step(c172,f,sign);
+            assert(cmd.binding && cmd.binding->flag==tm_msg_flag::Step);
+            assert(cmd.binding->id.GetHash()==c172_rotary_ids[f].GetHash());
+            assert(cmd.value==sign*((f==HDG||f==CRS_L||f==CRS_R)?-1:1));
+            size=count=0;
+            assert(mcp::write_command(cmd,tx.data(),tx.size(),size,count));
+            tm_uint32 pos=0;
+            const auto h=tm_external_message::GetHeaderFromByteStream(tx.data(),pos);
+            assert(h.MessageID==c172_rotary_ids[f].GetHash() && h.Flags.IsSet(tm_msg_flag::Step));
+        }
+    }
+    for(int sign:{-1,1}) assert(!mcp::relative_step(c172,IAS,sign).binding);
+    s.values={3500,180,123,500,91,272};
+    auto c172_display=s.values; c172_display[IAS]=unavailable;
+    assert(mcp::display_values(s)==c172_display);
+    s.values[CRS_R]=unavailable;
+    assert(mcp::display_values(s)[CRS_R]==unavailable && mcp::relative_step(c172,CRS_R,1).binding);
+    s.ap_modes={}; s.vertical_mode=""; s.ap_flags={{-1,1,1}};
+    assert(mcp::feedback(s)==0); // unsupported airliner flags never light A/T or SPEED
+    s.ap_flags[0]=1; s.ap_modes[0]="HDG"; s.ap_modes[2]="ALT_CAPT"; s.vertical_mode="VS";
+    assert(mcp::feedback(s)==(mcp::led(6)|mcp::led(7)|mcp::led(12)|mcp::led(13)));
+    s.ap_modes[2]=""; s.ap_modes[0]="NAV"; s.vertical_mode="HOLD";
+    assert(mcp::feedback(s)==(mcp::led(8)|mcp::led(11)|mcp::led(13)));
+    s.ap_modes[0]="LOC"; s.ap_modes[3]="";
+    assert(mcp::feedback(s)==(mcp::led(9)|mcp::led(11)|mcp::led(13)));
+    s.ap_modes[3]="APR";
+    assert(mcp::feedback(s)==(mcp::led(10)|mcp::led(11)|mcp::led(13)));
+    s.ap_modes[0]="REV"; s.ap_modes[3]="";
+    assert(mcp::feedback(s)==(mcp::led(16)|mcp::led(11)|mcp::led(13)));
+    s.ap_flags[0]=0;
+    assert(!(mcp::feedback(s)&mcp::led(13)));
+    for(const char *aircraft:{"b737_unknown","b747_unknown","b777_unknown","b787_unknown","a320_unknown","crj_unknown","c172_unknown",""}) {
         s.aircraft=aircraft;
         assert(!mcp::is_supported(s.aircraft));
         assert(!mcp::command({10,true},s).binding && mcp::feedback(s)==0);
