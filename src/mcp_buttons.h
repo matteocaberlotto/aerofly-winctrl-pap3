@@ -32,7 +32,7 @@ inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"
 // Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
 inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
 inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
-enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A330, A350, A380 };
+enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380 };
 inline Profile profile(const std::string &name) {
     if(name=="b737") return Profile::Classic;
     if(name=="b737_800") return Profile::Ng800;
@@ -42,6 +42,7 @@ inline Profile profile(const std::string &name) {
     if(name=="a320") return Profile::A320;
     if(name=="a320_neo") return Profile::A320Neo;
     if(name=="a321") return Profile::A321;
+    if(name=="a321_xlr") return Profile::A321Xlr;
     if(name=="a330_300") return Profile::A330;
     if(name=="a350_1000") return Profile::A350;
     if(name=="a380") return Profile::A380;
@@ -58,6 +59,7 @@ inline const char *profile_name(Profile p) {
         case Profile::A320: return "A320";
         case Profile::A320Neo: return "A320neo";
         case Profile::A321: return "A321";
+        case Profile::A321Xlr: return "A321XLR";
         case Profile::A330: return "A330-300";
         case Profile::A350: return "A350-1000";
         case Profile::A380: return "A380";
@@ -66,7 +68,7 @@ inline const char *profile_name(Profile p) {
 }
 inline bool is_airbus(Profile p) {
     return p==Profile::A319 || p==Profile::A320 || p==Profile::A320Neo ||
-        p==Profile::A321 || p==Profile::A330 || p==Profile::A350 || p==Profile::A380;
+        p==Profile::A321 || p==Profile::A321Xlr || p==Profile::A330 || p==Profile::A350 || p==Profile::A380;
 }
 inline bool shared_fd(Profile p) { return p==Profile::A350 || p==Profile::A380; }
 inline bool native_hold(Profile p) { return p==Profile::A330 || shared_fd(p); }

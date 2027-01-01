@@ -2,7 +2,7 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.5.0-alpha1**: adds seven inventory-driven Airbus FCU profiles to the
+**0.5.0-alpha2**: adds eight inventory-driven Airbus FCU profiles to the
 four previously tested Boeing 737 profiles. The Boeing bindings and
 absolute rotary targets are unchanged. Airbus FCU inputs use their own
 signed Step messages and push/pull actions.
@@ -17,14 +17,16 @@ signed Step messages and push/pull actions.
 | A320 | `a320` | Alpha |
 | A320neo | `a320_neo` | Alpha |
 | A321 | `a321` | Alpha |
+| A321XLR | `a321_xlr` | Alpha |
 | A330-300 | `a330_300` | Alpha |
 | A350-1000 | `a350_1000` | Alpha |
 | A380 | `a380` | Alpha |
 
 ## Airbus FCU acceptance test (0.5.0)
 
-The seven aircraft share primary FCU control identifiers. A319/A320/A320neo/A321
-use identical AP control metadata. A330 has a native ALT HOLD event; A350/A380
+The eight aircraft share primary FCU control identifiers. A319/A320/A320neo/A321/A321XLR
+use identical AP control metadata. The XLR inventory also matches the A321
+sender and AP input mappings. A330 has a native ALT HOLD event; A350/A380
 add a common FD toggle and use Toggle instead of Event for AP1/AP2/A/THR.
 The implementation uses only exact inventory identifiers for each profile.
 
@@ -45,7 +47,7 @@ The implementation uses only exact inventory identifiers for each profile.
   maintained FD position and virtual state before testing; transitions toggle
   the virtual FD, not an absolute on/off state. A350/A380 expose only a common
   FD command, routed to the left switch; the right switch is unbound.
-- CWS A selects HDG/TRK mode; CWS B requests V/S zero only on A319/A320/neo/A321
+- CWS A selects HDG/TRK mode; CWS B requests V/S zero only on A319/A320/neo/A321/XLR
   and A330. Bank angle and SPD/ALT INTV remain unbound on Airbus.
 - LEDs use read-only SDK mode strings and flags. N1 indicates managed speed,
   SPEED selected speed, CMD A aggregate AP engagement. AP2, CWS and FD feedback
@@ -69,7 +71,7 @@ The implementation uses only exact inventory identifiers for each profile.
 | LNAV | HDG push | Autopilot.ManagedHeading | Event |
 | VOR LOC | LOC | Autopilot.Localizer | Toggle |
 | APP | APPR | Autopilot.Approach | Toggle |
-| ALT HOLD | ALT push (A319/A320/neo/A321) | Autopilot.ManagedAltitude | Event |
+| ALT HOLD | ALT push (A319/A320/neo/A321/XLR) | Autopilot.ManagedAltitude | Event |
 | ALT HOLD | Native ALT HOLD (A330/A350/A380) | Autopilot.AltitudeHold | Event |
 | V/S | V/S pull | Autopilot.VerticalSpeed | Event |
 | CMD A/B | AP1/AP2 | Autopilot.Master0/1 | Event or Toggle (A350/A380) |

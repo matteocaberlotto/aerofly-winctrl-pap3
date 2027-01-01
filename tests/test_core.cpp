@@ -268,7 +268,7 @@ int main() {
     }
     // Every surveyed Airbus uses the same primary FCU relative-step controls.
     // Narrowbody and A330 use Event for AP/ATHR, A350/A380 use Toggle and common FD.
-    for(const char *aircraft:{"a319","a320","a320_neo","a321","a330_300","a350_1000","a380"}) {
+    for(const char *aircraft:{"a319","a320","a320_neo","a321","a321_xlr","a330_300","a350_1000","a380"}) {
         s={}; s.aircraft=aircraft;
         const auto p=mcp::profile(s.aircraft);
         assert(mcp::is_airbus(p) && mcp::relative_mask(p)==15);
