@@ -2,10 +2,10 @@
 
 Experimental Windows x64 external DLL for the WinCtrl PAP3 MCP (USB 4098:BF0F).
 
-**0.7.0-alpha1**: adds the Boeing 747 (`b747`) to the 16 previously
-tested 737, Airbus, 777 and 787 profiles, maintaining their bindings and
-encoder directions. The 747 shares the widebody MCP/relative Step path
-with a dedicated three-channel AP mapping.
+**0.8.0-alpha1**: adds the CRJ-900 (`crj900`) to the 17 previously
+tested Boeing and Airbus profiles. CRJ uses its own single-AP flight
+guidance control panel (FGCP), pitch wheel and independent course selectors.
+All earlier bindings and rotary directions are unchanged.
 
 | Aircraft | SDK aircraft ID | Status |
 |---|---|---|
@@ -25,7 +25,48 @@ with a dedicated three-channel AP mapping.
 | 777F | `b777f` | Tested |
 | 787 | `b787` | Tested |
 | 787-9 | `b787_9` | Tested |
-| 747 | `b747` | Alpha |
+| 747 | `b747` | Tested |
+| CRJ-900 | `crj900` | Alpha |
+
+## CRJ-900 FGCP acceptance test (0.8.0)
+
+This aircraft has a single AP and no autothrottle. SPEED is a vertical
+pitch mode. NAV follows the selected navigation source. The V/S encoder
+drives the native pitch wheel and therefore follows the active vertical
+mode (it may change speed in SPEED mode rather than V/S). The SDK's
+selected numeric values are displayed as received.
+
+| PAP3 | CRJ action | SDK message | Qualifier |
+|---|---|---|---|
+| ALT rotary | Altitude selector | Autopilot.SelectedAltitude | Step |
+| HDG rotary | Heading selector | Autopilot.SelectedHeading | Step inverted |
+| IAS rotary | Speed selector | Autopilot.SelectedSpeed | Step |
+| V/S rotary | Pitch wheel | Autopilot.SelectedChange | Step |
+| CRS L rotary | Pilot course | Navigation.SelectedCoursePilot | Step inverted |
+| CRS R rotary | Copilot course | Navigation.SelectedCourseCopilot | Step inverted |
+| SPEED / LVL CHG | SPEED | Autopilot.FlightLevelChange | Toggle |
+| HDG SEL | HDG | Autopilot.Heading | Toggle |
+| LNAV / VOR LOC | NAV | Autopilot.Navigation | Toggle |
+| APP | APPR | Autopilot.Approach | Toggle |
+| ALT HOLD | ALT | Autopilot.AltitudeHold | Toggle |
+| V/S | VS | Autopilot.VerticalSpeed | Toggle |
+| CMD A | AP | Autopilot.Master | Toggle |
+| CWS A | CPL | Autopilot.NavigationSourceTransfer | Toggle |
+| CWS B | BC | Autopilot.BackCourse | Toggle |
+| C/O | IAS/MACH | Autopilot.UseMachNumber | Toggle |
+| ALT INTV | Cancel altitude alert | Autopilot.CancelAltitudeAlert | Event |
+| FD L/R | FD1/FD2 | Autopilot.FlightDirector0/1 | Event |
+| DISENGAGE | AP disconnect | Autopilot.Disengage | Event |
+
+N1, VNAV, CMD B, SPD INTV and A/T ARM are deliberately unbound. The
+physical bank selector is unbound (the virtual BANK control is a toggle).
+FDs are event-operated on physical switch transitions, so align the
+initial positions in the virtual cockpit. No independent FD or CPL
+LED feedback has been confirmed. SPEED/LVL CHG share a mode indication;
+NAV/VOR LOC lamps distinguish observed navigation modes when possible.
+Numeric Mach and the generic SDK CRS display readback still need testing:
+both CRS encoders use the native pilot/copilot Step messages even when
+their generic SDK readback is absent.
 
 ## 747 MCP acceptance test (0.7.0)
 

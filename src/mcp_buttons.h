@@ -32,7 +32,7 @@ inline constexpr Binding at_arm{"A/T ARM",tm_string_hash("Autopilot.ThrottleArm"
 // Classic has step-operated A/B selectors, unlike the MAX pushbuttons.
 inline constexpr Binding classic_cmd_a{"CMD A",tm_string_hash("Autopilot.Master0"),Flag::Step};
 inline constexpr Binding classic_cmd_b{"CMD B",tm_string_hash("Autopilot.Master1"),Flag::Step};
-enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380, B777ER, B777F, B787, B7879, B747 };
+enum class Profile { Unsupported, Classic, Ng800, Ng900, Max9, A319, A320, A320Neo, A321, A321Xlr, A330, A350, A380, B777ER, B777F, B787, B7879, B747, Crj900 };
 inline Profile profile(const std::string &name) {
     if(name=="b737") return Profile::Classic;
     if(name=="b737_800") return Profile::Ng800;
@@ -51,6 +51,7 @@ inline Profile profile(const std::string &name) {
     if(name=="b787") return Profile::B787;
     if(name=="b787_9") return Profile::B7879;
     if(name=="b747") return Profile::B747;
+    if(name=="crj900") return Profile::Crj900;
     return Profile::Unsupported;
 }
 inline bool is_supported(const std::string &name) { return profile(name)!=Profile::Unsupported; }
@@ -73,6 +74,7 @@ inline const char *profile_name(Profile p) {
         case Profile::B787: return "787";
         case Profile::B7879: return "787-9";
         case Profile::B747: return "747";
+        case Profile::Crj900: return "CRJ-900";
         default: return "unmapped";
     }
 }
@@ -129,7 +131,23 @@ inline constexpr Binding ap_left{"CMD A / AP L",tm_string_hash("Autopilot.Master
 inline constexpr Binding ap_center{"CWS B / AP C",tm_string_hash("Autopilot.Master1"),Flag::Event};
 inline constexpr Binding ap_right{"CMD B / AP R",tm_string_hash("Autopilot.Master2"),Flag::Event};
 }
-inline unsigned relative_mask(Profile p) { return (is_airbus(p)||is_boeing_widebody(p))?0x0fu:0u; }
+namespace crj {
+inline constexpr Binding speed{"SPEED / LVL CHG",tm_string_hash("Autopilot.FlightLevelChange"),Flag::Toggle};
+inline constexpr Binding nav{"NAV",tm_string_hash("Autopilot.Navigation"),Flag::Toggle};
+inline constexpr Binding master{"CMD A / AP",tm_string_hash("Autopilot.Master"),Flag::Toggle};
+inline constexpr Binding fd1{"FD L",tm_string_hash("Autopilot.FlightDirector0"),Flag::Event};
+inline constexpr Binding fd2{"FD R",tm_string_hash("Autopilot.FlightDirector1"),Flag::Event};
+inline constexpr Binding cpl{"CWS A / CPL",tm_string_hash("Autopilot.NavigationSourceTransfer"),Flag::Toggle};
+inline constexpr Binding bc{"CWS B / BC",tm_string_hash("Autopilot.BackCourse"),Flag::Toggle};
+inline constexpr Binding cancel_alt{"ALT INTV / altitude alert cancel",tm_string_hash("Autopilot.CancelAltitudeAlert"),Flag::Event};
+inline constexpr Binding pitch_wheel{"V/S / pitch wheel",tm_string_hash("Autopilot.SelectedChange"),Flag::Step};
+inline constexpr Binding crs_l{"CRS L",tm_string_hash("Navigation.SelectedCoursePilot"),Flag::Step};
+inline constexpr Binding crs_r{"CRS R",tm_string_hash("Navigation.SelectedCourseCopilot"),Flag::Step};
+}
+inline unsigned relative_mask(Profile p) {
+    if(p==Profile::Crj900) return 0x3fu;
+    return (is_airbus(p)||is_boeing_widebody(p))?0x0fu:0u;
+}
 struct Action { int raw; bool pressed; };
 struct Buttons {
     std::uint64_t prev=0;
@@ -226,8 +244,33 @@ inline Command widebody_command(Action a,const af::State &s) {
         default: return {};
     }
 }
+inline Command crj_command(Action a) {
+    // The CRJ uses a single AP and native FD pushbuttons. The maintained
+    // switches toggle on movement only; no initial FD state is assumed.
+    if(a.raw==27) return {&crj::fd1,1};
+    if(a.raw==29) return {&crj::fd2,1};
+    if(!a.pressed) return {};
+    switch(a.raw) {
+        case 1: case 3: return {&crj::speed,1}; // both select the native SPEED mode
+        case 4: case 7: case 8: case 9: case 14: return {&momentary[a.raw],1};
+        case 5: case 6: return {&crj::nav,1}; // NAV uses the aircraft's selected source
+        case 10: return {&crj::master,1};
+        case 11: return {&crj::cpl,1};
+        case 13: return {&crj::bc,1};
+        case 16: return {&crj::cancel_alt,1};
+        case 32: return {&disconnect,1};
+        // N1/VNAV/CMD B/SPD INTV/A/T have no equivalent control.
+        default: return {};
+    }
+}
 inline Command relative_step(Profile p,pap3::Field f,int sign) {
-    if(!relative_mask(p) || f>pap3::VS || sign==0) return {};
+    if(f>=pap3::field_count || !(relative_mask(p)&(1u<<f)) || sign==0) return {};
+    if(p==Profile::Crj900) {
+        const double value=sign>0?1.0:-1.0;
+        if(f==pap3::VS) return {&crj::pitch_wheel,value};
+        if(f==pap3::CRS_L) return {&crj::crs_l,-value};
+        if(f==pap3::CRS_R) return {&crj::crs_r,-value};
+    }
     // Hardware feedback indicates that both Airbus and Boeing widebody V/S need
     // positive Step for the PAP3 UP direction. Keep Airbus unchanged.
     const bool reverse=f==pap3::HDG;
@@ -248,6 +291,7 @@ inline Command command(Action a,const af::State &s) {
     if(p==Profile::Unsupported) return {};
     if(is_airbus(p)) return airbus_command(a,p);
     if(is_boeing_widebody(p)) return widebody_command(a,s);
+    if(p==Profile::Crj900) return crj_command(a);
     if(a.raw>=0 && a.raw<17 && a.pressed) {
         if(p==Profile::Classic) {
             // The Classic inventory exposes EPR/FMS through the same Thrust/
@@ -310,10 +354,35 @@ inline LedMask airbus_feedback(const af::State &s) {
     if(throttle_armed(s)==1 || one_of(at,{"MACH","THR CLB","THR IDLE","THR MCT","A/THR"})) mask|=led(17);
     return mask;
 }
+inline LedMask crj_feedback(const af::State &s) {
+    LedMask mask=0;
+    const auto &lat=s.ap_modes[0], &armedlat=s.ap_modes[1], &armedvert=s.ap_modes[2],
+        &armedapp=s.ap_modes[3], &vert=s.vertical_mode;
+    auto lateral=[&](std::initializer_list<const char*> names) {
+        return one_of(lat,names)||one_of(armedlat,names);
+    };
+    auto vertical=[&](std::initializer_list<const char*> names) {
+        return one_of(vert,names)||one_of(armedvert,names);
+    };
+    // SPEED on the CRJ is a vertical pitch mode, not autothrottle.
+    if(vertical({"SPD","SPEED","IAS","MACH","FLC","FLCH","FLCH SPD","LVL CHG"})) mask|=led(4)|led(6);
+    if(lateral({"HDG","HDG SEL"})) mask|=led(7);
+    if(lateral({"NAV","LNAV","FMS","GPS"})) mask|=led(8);
+    const bool app=one_of(armedapp,{"APP","APPR","APPROACH","LOC","GS","G/S"}) ||
+        vertical({"GS","G/S","GLIDESLOPE"}) || lateral({"APP","APPR","APPROACH"});
+    if(!app && lateral({"LOC","VOR","VOR LOC","VOR/LOC"})) mask|=led(9);
+    if(app) mask|=led(10);
+    if(vertical({"HOLD","ALT","ALT HOLD","ALT HLD"})) mask|=led(11);
+    if(vertical({"VS","V/S"})) mask|=led(12);
+    if(s.ap_flags[0]==1) mask|=led(13);
+    if(lateral({"BC","B/C","BACK COURSE"})) mask|=led(16);
+    return mask; // no autothrottle, second AP, or independently confirmed FD/CPL feedback
+}
 inline LedMask feedback(const af::State &s) {
     const auto p=profile(s.aircraft);
     if(p==Profile::Unsupported) return 0;
     if(is_airbus(p)) return airbus_feedback(s);
+    if(p==Profile::Crj900) return crj_feedback(s);
     LedMask mask=0;
     const auto &lat=s.ap_modes[0], &armedlat=s.ap_modes[1], &armedvert=s.ap_modes[2],
         &armedapp=s.ap_modes[3], &at=s.ap_modes[4], &vert=s.vertical_mode;
